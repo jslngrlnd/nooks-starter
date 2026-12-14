@@ -159,8 +159,8 @@ export function formatDuration(ms: number) {
   return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 }
 
-/** "cta_clicked" → "Cta clicked" */
+/** "cta_clicked" → "CTA clicked" */
 export function humanize(name: string) {
-  const words = name.replaceAll("_", " ");
+  const words = name.replaceAll("_", " ").replace(/\bcta\b/, "CTA");
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
