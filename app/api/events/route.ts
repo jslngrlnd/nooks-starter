@@ -1,3 +1,4 @@
+import { isBot } from "@/lib/bots";
 import { LIMITS, parseEvent } from "@/lib/events";
 import { addLiveEvent, readEvents } from "@/lib/store";
 
@@ -12,6 +13,13 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  const userAgent = request.headers.get("user-agent");
+  if (isBot(userAgent)) {
+    console.log("Ignored bot event from:", userAgent?.slice(0, 300) || "(no user agent)");
+    // Success, so bots have no reason to retry.
+    return Response.json({ ok: true, ignored: "bot" }, { headers: noStore });
+  }
+
   if (Number(request.headers.get("content-length") ?? 0) > LIMITS.bodyBytes) {
     return reject(`Body must be ${LIMITS.bodyBytes} bytes or fewer.`, 413);
   }
