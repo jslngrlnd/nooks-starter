@@ -1,5 +1,6 @@
 import { Redis } from "@upstash/redis";
 import type { EventInput, EventsResponse, StoredEvent } from "./events";
+import { generateSeedEvents } from "./seed-data";
 
 /** Newest events win. Keeps reads fast and storage inside the free tier. */
 const MAX_LIVE_EVENTS = 5000;
@@ -20,6 +21,9 @@ export const hasRedis = redis !== null;
 // On globalThis so hot reloads in dev don't wipe it.
 const globalStore = globalThis as unknown as { __events?: StoredEvent[] };
 const memory = (globalStore.__events ??= []);
+
+// Without Redis, the dashboard still opens with the seeded sessions in it.
+const startedAt = Date.now();
 
 function pushToMemory(event: StoredEvent) {
   memory.push(event);
@@ -59,8 +63,21 @@ export async function readEvents(): Promise<EventsResponse> {
     }
   }
   return {
-    events: [...memory].sort((a, b) => a.ts - b.ts),
+    events: [...generateSeedEvents(startedAt), ...memory].sort((a, b) => a.ts - b.ts),
     storage: "memory",
     degraded: redis !== null,
   };
+}
+
+/** For scripts/seed.ts only. Seeded events live under their own key. */
+export async function replaceSeeded(events: StoredEvent[]) {
+  if (!redis) throw new Error("Redis is not configured.");
+  if (events.length === 0) await redis.del(SEEDED_KEY);
+  else await redis.set(SEEDED_KEY, events);
+}
+
+/** For scripts/seed.ts only. Deletes every real event. */
+export async function clearLive() {
+  if (!redis) throw new Error("Redis is not configured.");
+  await redis.del(LIVE_KEY);
 }
