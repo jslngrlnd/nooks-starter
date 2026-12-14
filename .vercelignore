@@ -1,0 +1,8 @@
+.claude
+.next
+node_modules
+CLAUDE.md
+AGENTS.md
+PRACTICE.md
+SETUP.md
+.env*
