@@ -5,7 +5,6 @@ export const SEED_SESSIONS = 50;
 
 const MINUTE = 60_000;
 const DAY = 86_400_000;
-const PATHS = ["/", "/", "/", "/design"];
 
 /** Chance of going from one funnel step to the next. The last value repeats. */
 const STEP_RATES = [0.74, 0.81, 0.62];
@@ -63,7 +62,7 @@ export function generateSeedEvents(now: number): StoredEvent[] {
     const extraViews = Math.floor(random() * 3);
     for (let v = 0; v < extraViews; v++) {
       elapsed += skewed(20_000);
-      add("page_view", { path: PATHS[Math.floor(random() * PATHS.length)] });
+      add("page_view", { path: "/" });
     }
   }
 
