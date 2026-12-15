@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { CATEGORIES, CATEGORY_ORDER, DRAFTS, REP } from "@/lib/data";
 import { track } from "@/lib/track";
 import { confidenceLevel } from "./confidence";
-import { DraftCard } from "./DraftCard";
+import { type Content, DraftCard } from "./DraftCard";
 import { type Decision, REJECT_REASONS, type RejectReason, reasonLabel } from "./decisions";
 
 // Grouped by email type, so similar drafts are reviewed together.
@@ -20,11 +20,14 @@ export function ReviewQueue() {
   const [decisions, setDecisions] = useState<Record<string, Decision>>({});
   const [history, setHistory] = useState<string[]>([]);
   const [rejecting, setRejecting] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [edits, setEdits] = useState<Record<string, Content>>({});
 
   const draft = ORDERED[index];
   const decision = decisions[draft.id];
   const reviewed = Object.keys(decisions).length;
   const cleared = reviewed === ORDERED.length;
+  const content = edits[draft.id] ?? { subject: draft.subject, body: draft.body };
 
   const viewedAt = useRef(new Map<string, number>());
   const shownAt = useRef(0);
@@ -87,6 +90,7 @@ export function ReviewQueue() {
       setDecisions(done);
       setHistory((h) => [...h, draft.id]);
       setRejecting(false);
+      setEditing(false);
       advance(done);
     },
     [advance, decisions, draft],
@@ -109,9 +113,26 @@ export function ReviewQueue() {
       });
       setHistory((h) => h.filter((x) => x !== id));
       setRejecting(false);
+      setEditing(false);
       setIndex(target);
     },
     [decisions],
+  );
+
+  /** Saves the rep's edit and approves. Unchanged text counts as unedited. */
+  const saveEdit = useCallback(
+    (next: Content) => {
+      const original = { subject: draft.subject, body: draft.body };
+      const changed = next.subject !== original.subject || next.body !== original.body;
+      setEdits((all) => {
+        const rest = { ...all };
+        if (changed) rest[draft.id] = next;
+        else delete rest[draft.id];
+        return rest;
+      });
+      decide({ status: "approved", edited: changed });
+    },
+    [decide, draft],
   );
 
   useEffect(() => {
@@ -131,12 +152,16 @@ export function ReviewQueue() {
         }
         return;
       }
+      if (editing) return;
       if (key === "j" || key === "arrowdown") {
         handled();
         setIndex((i) => Math.min(ORDERED.length - 1, i + 1));
       } else if (key === "k" || key === "arrowup") {
         handled();
         setIndex((i) => Math.max(0, i - 1));
+      } else if (key === "e" && !decision) {
+        handled();
+        setEditing(true);
       } else if (key === "a" && !decision) {
         handled();
         decide({ status: "approved", edited: false });
@@ -150,7 +175,7 @@ export function ReviewQueue() {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [decide, decision, history, rejecting, undo]);
+  }, [decide, decision, editing, history, rejecting, undo]);
 
   return (
     <>
@@ -167,7 +192,8 @@ export function ReviewQueue() {
           </p>
         </div>
         <p className="text-sm text-muted">
-          <Kbd>J</Kbd> <Kbd>K</Kbd> move · <Kbd>A</Kbd> approve · <Kbd>R</Kbd> reject ·{" "}
+          <Kbd>J</Kbd> <Kbd>K</Kbd> move · <Kbd>A</Kbd> approve · <Kbd>E</Kbd> edit ·{" "}
+          <Kbd>R</Kbd> reject ·{" "}
           <Kbd>Z</Kbd> undo
         </p>
       </div>
@@ -207,6 +233,7 @@ export function ReviewQueue() {
                           type="button"
                           onClick={() => {
                             setRejecting(false);
+                            setEditing(false);
                             setIndex(i);
                           }}
                           aria-current={i === index ? "true" : undefined}
@@ -243,7 +270,14 @@ export function ReviewQueue() {
             </div>
           )}
 
-          <DraftCard draft={draft} />
+          <DraftCard
+            key={draft.id}
+            draft={draft}
+            content={content}
+            editing={editing}
+            onSave={saveEdit}
+            onCancel={() => setEditing(false)}
+          />
 
           <div className="mt-4" aria-live="polite">
             {decision ? (
@@ -267,7 +301,7 @@ export function ReviewQueue() {
                   Undo
                 </button>
               </div>
-            ) : rejecting ? (
+            ) : editing ? null : rejecting ? (
               <RejectReasons
                 onPick={(reason) => decide({ status: "rejected", reason })}
                 onCancel={() => setRejecting(false)}
@@ -280,6 +314,13 @@ export function ReviewQueue() {
                   className="rounded-lg bg-ink px-5 py-2.5 text-sm font-medium text-page hover:opacity-85"
                 >
                   Approve and send <Shortcut>A</Shortcut>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditing(true)}
+                  className="rounded-lg border border-line bg-surface px-5 py-2.5 text-sm font-medium hover:bg-page"
+                >
+                  Edit <Shortcut>E</Shortcut>
                 </button>
                 <button
                   type="button"
