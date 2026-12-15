@@ -55,10 +55,10 @@ export type Approval = EmailApproval | SlackApproval | CrmApproval;
 /** `approvalId` is the one approval that has to go out before the call. */
 export const NEXT_CALL = { company: "Northwind Freight", time: "3:40", approvalId: "northwind-agenda" };
 
-export const GROUPS: { id: Group; name: string; note: string }[] = [
-  { id: "judgment", name: "Needs your judgment", note: "A mistake here is hard to take back." },
-  { id: "check", name: "Quick check", note: "Low stakes, but worth a glance." },
-  { id: "routine", name: "Routine", note: "Internal notes and record keeping." },
+export const GROUPS: { id: Group; name: string }[] = [
+  { id: "judgment", name: "Needs your judgment" },
+  { id: "check", name: "Quick check" },
+  { id: "routine", name: "Routine" },
 ];
 
 const halden: Deal = {
@@ -195,7 +195,7 @@ Maya`,
     whyNow: "On your 1:30 call, Elena said legal has the contract.",
     whyHere: "Changes the number your manager reports",
     dueInHours: 2.5,
-    due: "Before the 6:00 forecast",
+    due: "By 6:00 today",
     flag: {
       label: "Relay guessed the close date",
       quote: "Dec 31",
@@ -538,9 +538,11 @@ Maya`,
   },
 ];
 
-/** Soonest first, then the largest deal. */
-export const byPriority = (a: Approval, b: Approval) =>
-  a.dueInHours - b.dueInHours || b.deal.value - a.deal.value;
+/** By risk group, then soonest first, then the largest deal. */
+const byPriority = (a: Approval, b: Approval) =>
+  GROUPS.findIndex((g) => g.id === a.group) - GROUPS.findIndex((g) => g.id === b.group) ||
+  a.dueInHours - b.dueInHours ||
+  b.deal.value - a.deal.value;
 
 export const APPROVALS: readonly Approval[] = approvals.toSorted(byPriority);
 

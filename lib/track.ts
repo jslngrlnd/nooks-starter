@@ -5,6 +5,8 @@ const START_KEY = "session_start";
 
 type Session = { id: string; start: number };
 let cached: Session | null = null;
+/** Keeps events sent in the same millisecond in order. */
+let lastTs = 0;
 
 function newId() {
   // randomUUID only exists on https and localhost, so keep a fallback.
@@ -50,7 +52,8 @@ export async function track(name: string, props: EventProps = {}): Promise<boole
   if (typeof window === "undefined") return false;
   try {
     const session = getSession();
-    const ts = Date.now();
+    const ts = Math.max(Date.now(), lastTs + 1);
+    lastTs = ts;
     const event: EventInput = {
       name,
       props,

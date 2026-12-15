@@ -24,8 +24,16 @@ const PRIORITY_LIMIT_MS = 10 * 60_000;
 const ratio = (part: number, whole: number) =>
   whole === 0 ? "–" : `${Math.round((part / whole) * 100)}%`;
 
-const approved = (events: StoredEvent[]) =>
-  events.filter((e) => e.name === "approval_decided" && e.props.decision === "approved");
+/** Approvals that stood. An undo cancels the decision before it. */
+function approved(events: StoredEvent[]) {
+  const latest = new Map<string, StoredEvent>();
+  for (const e of events) {
+    const key = `${e.sessionId}:${e.props.id}`;
+    if (e.name === "approval_decided") latest.set(key, e);
+    else if (e.name === "decision_undone") latest.delete(key);
+  }
+  return [...latest.values()].filter((e) => e.props.decision === "approved");
+}
 
 /** Funnel steps, in order. These are event names passed to track(). */
 export const FUNNEL: readonly string[] = [
@@ -48,16 +56,15 @@ export const NORTH_STAR: {
   compute: (events) => {
     const viewed = new Set(events.filter((e) => e.name === "queue_viewed").map((e) => e.sessionId));
     if (viewed.size === 0) return null;
-    const cleared = new Set(
-      events
-        .filter(
-          (e) =>
-            e.name === "priority_cleared" &&
-            e.msSinceSessionStart <= PRIORITY_LIMIT_MS &&
-            viewed.has(e.sessionId),
-        )
-        .map((e) => e.sessionId),
-    );
+    const cleared = new Set<string>();
+    for (const e of events) {
+      if (!viewed.has(e.sessionId)) continue;
+      if (e.name === "priority_cleared" && e.msSinceSessionStart <= PRIORITY_LIMIT_MS) {
+        cleared.add(e.sessionId);
+      } else if (e.name === "decision_undone" && e.props.group === "judgment") {
+        cleared.delete(e.sessionId);
+      }
+    }
     return cleared.size / viewed.size;
   },
   format: (value) => `${Math.round(value * 100)}%`,

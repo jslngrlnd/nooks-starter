@@ -27,7 +27,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         </a>
         <Tracker />
         <Nav />
-        <main id="main" className="mx-auto w-full max-w-6xl flex-1 px-5 py-8 sm:px-8">
+        <main id="main" className="w-full flex-1">
           {children}
         </main>
       </body>

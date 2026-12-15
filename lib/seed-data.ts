@@ -89,7 +89,7 @@ export function generateSeedEvents(now: number): StoredEvent[] {
           add("field_decided", { id, accepted: decision === "approved" });
         }
         elapsed += skewed(item.group === "judgment" ? 40_000 : item.group === "check" ? 14_000 : 4_000);
-        add("approval_decided", {
+        const decided = {
           id,
           intent: true,
           decision,
@@ -97,7 +97,14 @@ export function generateSeedEvents(now: number): StoredEvent[] {
           flagged: item.flagged,
           flagChecked,
           edited,
-        });
+        };
+        add("approval_decided", decided);
+        if (random() < 0.04) {
+          elapsed += skewed(3_000);
+          add("decision_undone", { id, group: item.group });
+          elapsed += skewed(8_000);
+          add("approval_decided", decided);
+        }
         if (QUEUE[i + 1]?.group !== "judgment" && item.group === "judgment") {
           add("priority_cleared", {});
         }

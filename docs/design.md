@@ -66,13 +66,13 @@ From memory, not checked against current products.
 2. **Review by deal.** How might we let Maya decide once per deal, not once per item?
 3. **Steer by conversation.** How might we let Maya correct many items with one sentence?
 
-**Why the first:** it addresses three of the four high-severity pains (steps 1, 2 and 4). We still borrow deal context on every row and chat for bulk changes.
+**Why the first:** it addresses three of the four high-severity pains (steps 1, 2 and 4). We still borrow deal context on every approval and chat for bulk changes.
 
 ### Direction
 
 | Direction | Trade-off |
 | --- | --- |
-| **Ranked list with chat (picked)** | Shows all 20, and chat visibly changes the list. Dense, so hierarchy matters most. |
+| **Ranked inbox with chat (picked)** | All 20 on one screen, one open at a time, and the next one opens after each decision. Our first version used large rows, which hid the queue and the actions. |
 | One at a time | Fast and focused, but no overview to triage from |
 | Chat-led briefing | Feels most like an agent, but items scroll away |
 
@@ -94,11 +94,11 @@ Only Routine can be approved as a group. Anything flagged is never Routine.
 | Time to first decision (time-to-intent) | first `approval_decided` | Median time from session start |
 | Edited before approval | `approval_decided` with `edited: true` | Edited approvals ÷ all approvals |
 | Chat requests that worked | `chat_message_sent`, `chat_command_applied` | Commands applied ÷ messages sent |
-| **Guardrail: flags approved unread**, under 10% | `approval_decided` with `flagged: true`, `flagChecked: false` | Flagged items approved without opening the flag ÷ flagged items approved |
+| **Guardrail: flags approved unread**, under 10% | `approval_decided` with `flagged: true`, `flagChecked: false` | Flagged items approved before the flag was on screen for 2 seconds ÷ flagged items approved |
 
 **Funnel:** `page_view` → `queue_viewed` → `approval_decided` → `priority_cleared`
 
-Without the guardrail, rubber-stamping would look like success.
+Without the guardrail, rubber-stamping would look like success. Undone decisions (`decision_undone`) don't count towards any of these except time to first decision and the funnel.
 
 ## Scope
 

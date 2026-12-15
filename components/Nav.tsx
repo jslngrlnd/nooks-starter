@@ -15,7 +15,7 @@ export function Nav() {
     <header className="border-b border-line bg-surface">
       <nav
         aria-label="Main"
-        className="mx-auto flex h-14 w-full max-w-6xl items-center gap-1 px-5 sm:px-8"
+        className="flex h-14 items-center gap-1 px-5"
       >
         {LINKS.map(({ href, label }) => {
           const active = pathname === href;
