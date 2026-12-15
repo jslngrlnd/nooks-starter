@@ -98,6 +98,7 @@ Newest first. Each entry is one commit you can demo.
 
 | Step | What shipped | Events added | Known gaps |
 |---|---|---|---|
+| Dashboard | A "Seeded data" switch replaces the All / Live / Seeded filter. Turning it off is remembered in this browser. | – | No "seeded only" view any more |
 | 5. Dashboard matches the design | North Star (unedited approval rate), time to first send, approvals per minute, edit rate, the under-3-second guardrail, the new funnel, rate by email type, and rejects by reason. Undone decisions no longer count. 50 seeded sessions now look like real review mornings. | none | Approvals per minute and the guardrail are skewed by fast test runs until live data is cleared |
 | Docs | Added jobs to be done to this page | – | – |
 | 4. Trust meter | A card for each email type shows the share approved without edits (last week's sample history plus today), against a 90% line. At 90% over 20+ reviews, "Turn on auto-send" appears. Job change qualifies after 2 unedited approvals. | `autosend_enabled`, `autosend_disabled` (`category`, `rate`, `reviewed`) | Auto-send stays on if the rate later drops below 90%. Nothing is actually auto-sent. |

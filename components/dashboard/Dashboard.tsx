@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { StoredEvent } from "@/lib/events";
 import {
   BREAKDOWNS,
@@ -22,24 +22,35 @@ import { BarRows } from "./BarRows";
 import { TrafficChart } from "./TrafficChart";
 import { useEvents } from "./useEvents";
 
-const SOURCES = [
-  { value: "all", label: "All" },
-  { value: "live", label: "Live" },
-  { value: "seeded", label: "Seeded" },
-] as const;
-type Source = (typeof SOURCES)[number]["value"];
+/** Remembered per browser, so seeded data stays off once you turn it off. */
+const SEEDED_KEY = "dashboard:include-seeded";
 
 const percent = (share: number) => `${Math.round(share * 100)}%`;
 
 export function Dashboard() {
   const { data, loadedAt, failed, retry } = useEvents();
-  const [source, setSource] = useState<Source>("all");
+  const [includeSeeded, setIncludeSeeded] = useState(true);
+
+  useEffect(() => {
+    // Read after mount so the server and first client render match.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (localStorage.getItem(SEEDED_KEY) === "off") setIncludeSeeded(false);
+  }, []);
+
+  function toggleSeeded() {
+    const next = !includeSeeded;
+    setIncludeSeeded(next);
+    try {
+      localStorage.setItem(SEEDED_KEY, next ? "on" : "off");
+    } catch {
+      // Private mode: the switch still works for this visit.
+    }
+  }
 
   const events = useMemo(() => {
     const recent = inWindow(data?.events ?? [], loadedAt);
-    if (source === "all") return recent;
-    return recent.filter((e) => e.seeded === (source === "seeded"));
-  }, [data, loadedAt, source]);
+    return includeSeeded ? recent : recent.filter((e) => !e.seeded);
+  }, [data, loadedAt, includeSeeded]);
 
   const hasSeeded = events.some((e) => e.seeded);
 
@@ -53,10 +64,10 @@ export function Dashboard() {
         <div className="flex flex-wrap items-center gap-3">
           {hasSeeded && (
             <span className="rounded-full bg-notice px-3 py-1 text-sm font-medium text-notice-ink">
-              {source === "seeded" ? "Seeded data only" : "Includes seeded data"}
+              Includes seeded data
             </span>
           )}
-          <SourceFilter value={source} onChange={setSource} />
+          <SeededSwitch on={includeSeeded} onToggle={toggleSeeded} />
         </div>
       </div>
 
@@ -75,7 +86,7 @@ export function Dashboard() {
           events.length > 0 ? (
             <Report events={events} now={loadedAt} />
           ) : (
-            <Empty source={source} />
+            <Empty includeSeeded={includeSeeded} />
           )
         ) : failed ? (
           <div role="alert" className="rounded-xl border border-line bg-surface px-6 py-16 text-center">
@@ -234,27 +245,28 @@ function Stat({
   );
 }
 
-function SourceFilter({ value, onChange }: { value: Source; onChange: (value: Source) => void }) {
+function SeededSwitch({ on, onToggle }: { on: boolean; onToggle: () => void }) {
   return (
-    <fieldset className="flex rounded-lg border border-line bg-surface p-0.5">
-      <legend className="sr-only">Data source</legend>
-      {SOURCES.map((option) => (
-        <label
-          key={option.value}
-          className="cursor-pointer rounded-md px-3 py-1 text-sm text-muted hover:text-ink has-checked:bg-ink has-checked:font-medium has-checked:text-page has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent"
-        >
-          <input
-            type="radio"
-            name="source"
-            value={option.value}
-            checked={value === option.value}
-            onChange={() => onChange(option.value)}
-            className="sr-only"
-          />
-          {option.label}
-        </label>
-      ))}
-    </fieldset>
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      onClick={onToggle}
+      className="flex items-center gap-2.5 rounded-lg border border-line bg-surface py-1.5 pr-3 pl-2 text-sm hover:bg-page"
+    >
+      <span
+        aria-hidden
+        className={`relative h-5 w-9 rounded-full transition-colors ${on ? "bg-ink" : "bg-axis"}`}
+      >
+        <span
+          className={`absolute top-0.5 size-4 rounded-full bg-surface shadow transition-[left] ${
+            on ? "left-[18px]" : "left-0.5"
+          }`}
+        />
+      </span>
+      Seeded data
+      <span className="w-6 text-left text-muted">{on ? "On" : "Off"}</span>
+    </button>
   );
 }
 
@@ -266,23 +278,19 @@ function Notice({ children }: { children: React.ReactNode }) {
   );
 }
 
-function Empty({ source }: { source: Source }) {
+function Empty({ includeSeeded }: { includeSeeded: boolean }) {
   return (
     <div className="rounded-xl border border-line bg-surface px-6 py-16 text-center">
-      <h2 className="font-medium">
-        {source === "seeded" ? "No seeded sessions" : "No live events yet"}
-      </h2>
+      <h2 className="font-medium">No live events yet</h2>
       <p className="mt-1 text-sm text-muted">
-        {source === "seeded" ? (
+        <Link href="/" className="text-ink underline underline-offset-4">
+          Use the app
+        </Link>{" "}
+        and events show up here within 5 seconds.
+        {includeSeeded && (
           <>
-            Run <code className="font-mono">npm run seed</code> to add 50 sample sessions.
-          </>
-        ) : (
-          <>
-            <Link href="/" className="text-ink underline underline-offset-4">
-              Use the app
-            </Link>{" "}
-            and events show up here within 5 seconds.
+            {" "}
+            To add sample sessions, run <code className="font-mono">npm run seed</code>.
           </>
         )}
       </p>
