@@ -1,53 +1,84 @@
-# Design
+# Draft review queue
 
-> Placeholder. Run `/frame <brief>` to replace this file with the real design pass.
+> Practice run 1 · interview mode · SDR, cold outbound
 
 ## Problem statement
 
-[User] needs [need] because [insight].
+An SDR who starts the day with 40 agent-drafted emails needs to clear them fast without sending anything embarrassing, because today every approve or reject disappears: the agent never earns more autonomy, so review time never goes down.
 
 ## Target user
 
-- **Primary persona:** role, goal, and what success looks like
-- **Supporting:** user type, in one line
-- **Supporting:** user type, in one line
+- **Primary: Maya, SDR, 7 months in.** Quota of 12 meetings a month. At 9:00 she has 40 drafts and a call block at 10:00.
+  - *Frustrated by:* not knowing why a draft exists, checking LinkedIn and the CRM for every one, making the same edit again and again, and rejects that teach the agent nothing.
+  - *Success:* queue cleared by 9:25, nothing embarrassing sent, and "job change" emails earn auto-send.
+- **SDR manager:** sets the auto-send policy and watches quality.
+- **RevOps admin:** configures the agent, guardrails and deliverability.
+
+## Landscape
+
+| Product | Type | Borrow or avoid |
+| --- | --- | --- |
+| Outreach / Salesloft email tasks | Direct | **Borrow** one key that sends and moves to the next. **Avoid** a bare list with no "why". |
+| AI SDRs like 11x and Artisan *(current UX unverified)* | Direct | **Avoid** all-or-nothing autonomy with no earned middle step. |
+| Superhuman | Adjacent | **Borrow** keyboard-first triage: every action is one key. |
+| GitHub pull request review | Adjacent | **Borrow** approve or request changes with a reason, so feedback is structured. |
 
 ## Current journey
 
 | Step | What they do | Pain point | Severity |
 | --- | --- | --- | --- |
-| 1 | | | |
-| 2 | | | |
-| 3 | | | |
-| 4 | | | |
-| 5 | | | |
+| 1 | Open the queue at 9:00 | 40 drafts, nothing grouped or prioritized | M |
+| 2 | Read a draft | Can't see why this person, why now | H |
+| 3 | Check facts in LinkedIn or the CRM | Switching tabs, about a minute per draft | H |
+| 4 | Edit | The same fix (opener, tone) over and over | M |
+| 5 | Approve or reject | No reason captured, so the agent doesn't learn | H |
+| 6 | End of week | No evidence of which email types are safe, so autonomy stays flat | H |
 
 ## Ecosystem
 
 ```mermaid
-flowchart LR
-  rep[Rep] -->|request| agent[Agent]
-  agent -->|draft to review| rep
-  agent <-->|data| systems[(Systems)]
+flowchart TD
+  signals[(Signals: CRM, LinkedIn, web visits)] -->|trigger| agent[Agent]
+  agent -->|draft + evidence + confidence| queue[Review queue]
+  queue --> rep[SDR]
+  rep -->|approve| seq[Sequencer] -->|send| prospect[Prospect]
+  rep -->|edit or reject + reason| agent
+  queue -->|trust score per email type| manager[SDR manager]
+  manager -->|turn on auto-send| agent
+  agent -.->|auto-send, earned types only| seq
 ```
 
 ## Opportunity areas
 
-1. How might we …
-2. How might we …
+1. How might we show why each draft exists, so a rep can verify it in seconds without leaving the queue?
+2. How might we let reps approve similar high-confidence drafts in one pass?
+3. **How might we turn every approve, edit and reject into a trust score per email type that earns auto-send?**
 
-**We're picking:** one, and why.
+**We're picking 3**, with the evidence from 1 on every draft card. It matches what "done" means (an email type earns auto-send), it's what a task queue like Outreach doesn't do, and every review decision becomes evidence we can measure.
 
 ## Success metrics
 
+Every event carries `draftId` and `category` (the email type).
+
 | Metric | Event | How it's calculated |
 | --- | --- | --- |
-| North Star | | |
-| Time to intent | first event with `intent: true` | Median time from session start |
-| Funnel | `FUNNEL` in `lib/metrics.ts` | Sessions reaching each step, in order |
+| **North Star: unedited approval rate** | `draft_approved` (`edited`), `draft_rejected` | Approved with no edits ÷ all decisions, per email type |
+| Time to first send (time-to-intent) | first `draft_approved` (`intent: true`) | Median time from session start |
+| Approvals per minute | `draft_approved` | Approvals ÷ minutes from first to last decision |
+| Edit rate | `draft_approved` (`edited`) | Edited approvals ÷ all approvals |
+| Rejects by reason | `draft_rejected` (`reason`) | Count by reason: wrong fact, wrong tone, bad timing, wrong person |
+| Guardrail: rubber-stamping | `draft_approved` (`msOnDraft`) | Share of approvals made in under 3 seconds |
+| Funnel | `page_view` → `draft_viewed` → `draft_approved` → `queue_cleared` | Sessions reaching each step, in order |
+
+Also tracked: `autosend_enabled` (`category`), when a rep turns on auto-send for an email type that qualifies.
 
 ## Scope
 
 - **In:**
-- **Out:**
-- **Riskiest assumption:**
+  - 40 realistic drafts across 4 email types: job change, funding, pricing-page visit, event follow-up
+  - A draft card that shows the trigger, its source and the agent's confidence
+  - Keyboard: **A** approve, **E** edit, **R** reject with a reason
+  - A trust meter per email type: "eligible for auto-send" at 90% unedited over at least 20 reviews *(threshold is a guess)*
+  - Every event above
+- **Out:** real sending, auth, a real AI model, the manager's settings screen, the agent learning from edits, more than one rep.
+- **Riskiest assumption:** that "approved without edits" means "safe to auto-send". Reps rushing at 9:55 may approve without reading. The rubber-stamping guardrail is how we'd catch it.
