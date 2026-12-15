@@ -18,7 +18,7 @@ in a way someone watching can follow.
 - Respect the timebox I give you. If we're behind, suggest what to cut.
 
 ## Two modes
-- **Interview mode (default, 60 min):** the design pass takes 8–10 minutes,
+- **Interview mode (default):** the design pass takes 8–10 minutes,
   then we build. Every artifact is compressed (see /frame).
 - **Deep mode (practice and portfolio):** the full design process (see /research).
 
