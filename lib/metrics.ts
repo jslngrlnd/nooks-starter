@@ -1,5 +1,19 @@
 import type { StoredEvent } from "./events";
 
+export type Metric = {
+  label: string;
+  /** Marks a metric that should stay low, with its target. */
+  guardrail?: string;
+  compute: (events: StoredEvent[]) => { value: string; detail: string; warn?: boolean };
+};
+
+export type Breakdown = {
+  title: string;
+  description: string;
+  columns: string[];
+  rows: (events: StoredEvent[]) => { key: string; label: string; share: number; value: string; extra?: string }[];
+};
+
 /* ------------------------------------------------------------------ *
  * EDIT THIS PART FOR EACH PRODUCT, then run `npm run seed`.
  * ------------------------------------------------------------------ */
@@ -25,6 +39,28 @@ export const NORTH_STAR: {
     events.length === 0 ? null : events.filter((e) => e.name === "item_completed").length,
   format: (value) => value.toLocaleString("en-US"),
 };
+
+/** Label for the median time to the first event with `intent: true`. */
+export const INTENT_LABEL = "Median time to intent";
+
+/**
+ * Input metrics, shown as a row of up to 3 numbers under the North Star.
+ * Add `guardrail: "Guardrail: aim for under 10%"` and return `warn: true`
+ * for a metric that should stay low.
+ *
+ * Example:
+ *   {
+ *     label: "Edit rate",
+ *     compute: (events) => ({ value: "12%", detail: "12 of 100 approvals were edited" }),
+ *   }
+ */
+export const INPUT_METRICS: Metric[] = [];
+
+/**
+ * Breakdowns, each shown as a table with bars, such as "rejects by reason".
+ * `share` is the bar length from 0 to 1.
+ */
+export const BREAKDOWNS: Breakdown[] = [];
 
 /** Everything on the dashboard covers this window. */
 export const WINDOW_DAYS = 14;
