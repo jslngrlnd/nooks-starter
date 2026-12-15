@@ -19,6 +19,7 @@ Maya, an Account Executive with 10 minutes between calls, needs to know which of
 | Maya (main) | I get 10 minutes between calls | see what needs me now and what can wait | move my biggest deals first | Ranked risk groups, `approval_decided` |
 | Maya (emotional) | an agent writes in my name | see what it's unsure about | approve without dread | Certainty flag, `flag_opened` |
 | Maya (social) | a message reaches a buyer or my team | have it sound like me | protect my credibility | Draft editor, `draft_edited` |
+| Maya (follow-up) | the timing isn't right | schedule it or set it aside | come back without keeping a list in my head | Send later, snooze and the Later list, `view_opened` |
 | Sales manager | I prepare the forecast | trust the CRM changes | call the number confidently | Field-by-field approval, `field_decided` |
 
 ## Current journey
@@ -92,7 +93,7 @@ Only Routine can be approved as a group. Anything flagged is never Routine.
 | --- | --- | --- |
 | **North Star: priorities cleared in 10 minutes** | `queue_viewed`, `priority_cleared` | Sessions where every "Needs your judgment" item is decided (snoozing counts) within 10 minutes of session start ÷ sessions that saw the queue |
 | Time to first decision (time-to-intent) | first `approval_decided` | Median time from session start |
-| Edited before approval | `approval_decided` with `edited: true` | Edited approvals ÷ all approvals |
+| Edited before approval | `approval_decided` with `edited: true` | Edited approvals ÷ all approvals, sent now or scheduled |
 | Chat requests that worked | `chat_message_sent`, `chat_command_applied` | Commands applied ÷ messages sent |
 | **Guardrail: flags approved unread**, under 10% | `approval_decided` with `flagged: true`, `flagChecked: false` | Flagged items approved before the flag was on screen for 2 seconds ÷ flagged items approved |
 
@@ -104,6 +105,6 @@ Without the guardrail, rubber-stamping would look like success. Undone decisions
 
 For a 40-minute build.
 
-- **In:** 20 approvals across all three types; ranked groups and flags; approve, reject, snooze, undo; field-by-field CRM approval; scripted chat that changes the list; a full review and edit view for email.
+- **In:** 20 approvals across all three types; ranked groups and flags; approve, reject, snooze, undo; scheduled sending; Later and Done lists; field-by-field CRM approval; scripted chat that changes the list; a full review and edit view for email.
 - **Out:** real sending, integrations, a live chat model, full Slack and CRM views, ranking settings, learning from edits, mobile.
 - **Riskiest assumption:** that Maya trusts Relay's ranking. One risky item under Routine breaks it, so every item shows why it's in its group.

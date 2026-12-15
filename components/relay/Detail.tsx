@@ -1,21 +1,43 @@
+import { missesDeadline } from "@/lib/time";
+import { canReopen, describe, type Outcome } from "@/lib/queue";
 import { formatValue, type Approval, type CrmApproval, type Message } from "@/lib/data";
 
 /** Everything Maya needs to decide on one approval. */
 export function Detail({
   approval,
-  locked,
+  outcome,
   skipped,
+  onReopen,
   onToggleField,
 }: {
   approval: Approval;
-  /** Already decided, so nothing can change until it's undone. */
-  locked: boolean;
+  outcome?: Outcome;
+  onReopen: () => void;
   skipped: readonly string[];
   onToggleField: (field: string) => void;
 }) {
   const { deal, flag } = approval;
   return (
     <article aria-labelledby="detail-title" className="max-w-[42rem] px-6 pt-5 pb-10 sm:px-8">
+      {outcome && (
+        <p className="mb-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 rounded-md bg-page px-3.5 py-2.5 text-sm">
+          <span>
+            <span className="font-medium">{describe(approval, outcome)}</span>
+            {outcome.when && missesDeadline(outcome.when, approval.dueInHours) && (
+              <span className="ml-3 text-danger">This was due {lowerFirst(approval.due)}</span>
+            )}
+          </span>
+          {canReopen(approval, outcome) && (
+            <button
+              type="button"
+              onClick={onReopen}
+              className="font-medium text-accent hover:underline hover:underline-offset-4"
+            >
+              Move back to review
+            </button>
+          )}
+        </p>
+      )}
       <h2 id="detail-title" className="text-xl leading-snug font-semibold tracking-[-0.012em]">
         {approval.title}
       </h2>
@@ -36,7 +58,12 @@ export function Detail({
 
       <div className="mt-6 border-t border-line pt-5">
         {approval.kind === "crm" ? (
-          <Fields approval={approval} locked={locked} skipped={skipped} onToggle={onToggleField} />
+          <Fields
+            approval={approval}
+            locked={outcome?.decision === "approved" || outcome?.decision === "rejected"}
+            skipped={skipped}
+            onToggle={onToggleField}
+          />
         ) : (
           <>
             <dl className="space-y-1 text-sm">
@@ -63,6 +90,8 @@ export function Detail({
     </article>
   );
 }
+
+const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
 function Line({ label, children }: { label: string; children: React.ReactNode }) {
   return (

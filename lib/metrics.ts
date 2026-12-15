@@ -24,7 +24,7 @@ const PRIORITY_LIMIT_MS = 10 * 60_000;
 const ratio = (part: number, whole: number) =>
   whole === 0 ? "–" : `${Math.round((part / whole) * 100)}%`;
 
-/** Approvals that stood. An undo cancels the decision before it. */
+/** Approvals that stood, sent now or scheduled. An undo cancels the decision before it. */
 function approved(events: StoredEvent[]) {
   const latest = new Map<string, StoredEvent>();
   for (const e of events) {
@@ -32,7 +32,9 @@ function approved(events: StoredEvent[]) {
     if (e.name === "approval_decided") latest.set(key, e);
     else if (e.name === "decision_undone") latest.delete(key);
   }
-  return [...latest.values()].filter((e) => e.props.decision === "approved");
+  return [...latest.values()].filter(
+    (e) => e.props.decision === "approved" || e.props.decision === "scheduled",
+  );
 }
 
 /** Funnel steps, in order. These are event names passed to track(). */
@@ -61,7 +63,10 @@ export const NORTH_STAR: {
       if (!viewed.has(e.sessionId)) continue;
       if (e.name === "priority_cleared" && e.msSinceSessionStart <= PRIORITY_LIMIT_MS) {
         cleared.add(e.sessionId);
-      } else if (e.name === "decision_undone" && e.props.group === "judgment") {
+      } else if (e.name === "decision_undone" &&
+        e.props.group === "judgment" &&
+        e.props.reopened !== false
+      ) {
         cleared.delete(e.sessionId);
       }
     }

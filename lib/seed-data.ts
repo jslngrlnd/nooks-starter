@@ -72,8 +72,10 @@ export function generateSeedEvents(now: number): StoredEvent[] {
         const id = `approval-${i + 1}`;
         const flagChecked = item.flagged && random() < 0.93;
         const roll = random();
-        const decision = roll < 0.74 ? "approved" : roll < 0.9 ? "snoozed" : "rejected";
-        const edited = decision === "approved" && random() < (item.group === "judgment" ? 0.4 : 0.1);
+        const isCrm = i % 3 === 2;
+        const decision =
+          roll < 0.64 ? "approved" : roll < 0.74 ? (isCrm ? "approved" : "scheduled") : roll < 0.9 ? "snoozed" : "rejected";
+        const edited = (decision === "approved" || decision === "scheduled") && random() < (item.group === "judgment" ? 0.4 : 0.1);
 
         if (flagChecked) {
           elapsed += skewed(6_000);
@@ -84,7 +86,7 @@ export function generateSeedEvents(now: number): StoredEvent[] {
           add("draft_edited", { id });
         }
         // Every third approval is a CRM update, decided field by field.
-        if (i % 3 === 2 && decision !== "snoozed") {
+        if (isCrm && decision !== "snoozed") {
           elapsed += skewed(5_000);
           add("field_decided", { id, accepted: decision === "approved" });
         }
@@ -101,7 +103,7 @@ export function generateSeedEvents(now: number): StoredEvent[] {
         add("approval_decided", decided);
         if (random() < 0.04) {
           elapsed += skewed(3_000);
-          add("decision_undone", { id, group: item.group });
+          add("decision_undone", { id, group: item.group, reopened: true });
           elapsed += skewed(8_000);
           add("approval_decided", decided);
         }
@@ -113,6 +115,10 @@ export function generateSeedEvents(now: number): StoredEvent[] {
           add("chat_message_sent", {});
           if (random() < 0.82) add("chat_command_applied", {});
         }
+      }
+      if (random() < 0.4) {
+        elapsed += skewed(6_000);
+        add("view_opened", { view: random() < 0.7 ? "later" : "done" });
       }
     }
 
