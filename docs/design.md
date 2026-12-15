@@ -1,53 +1,101 @@
-# Design
-
-> Placeholder. Run `/frame <brief>` to replace this file with the real design pass.
+# Relay: reviewing 20 approvals in a 10-minute break
 
 ## Problem statement
 
-[User] needs [need] because [insight].
+Maya, an Account Executive with 10 minutes between calls, needs to know which of 20 approvals deserve her judgment, because a flat list makes a risky buyer email look like a routine CRM update.
+
+**A win:** the important approvals are decided, and the rest are cleared or deliberately left for later.
 
 ## Target user
 
-- **Primary persona:** role, goal, and what success looks like
-- **Supporting:** user type, in one line
-- **Supporting:** user type, in one line
+- **Primary: Maya, Account Executive.** On calls all day, with admin in the gaps. Wants to keep deals moving and hit quota. Frustrated that checking the agent's work can take as long as doing it.
+- **Supporting: sales manager.** Relies on accurate deal data to forecast.
+- **Supporting: prospect.** Receives the output, and only notices when it's wrong.
+
+## Jobs to be done
+
+| Who | When… | I want to… | So I can… | Answered by |
+| --- | --- | --- | --- | --- |
+| Maya (main) | I get 10 minutes between calls | see what needs me now and what can wait | move my biggest deals first | Ranked risk groups, `approval_decided` |
+| Maya (emotional) | an agent writes in my name | see what it's unsure about | approve without dread | Certainty flag, `flag_opened` |
+| Maya (social) | a message reaches a buyer or my team | have it sound like me | protect my credibility | Draft editor, `draft_edited` |
+| Sales manager | I prepare the forecast | trust the CRM changes | call the number confidently | Field-by-field approval, `field_decided` |
 
 ## Current journey
 
-| Step | What they do | Pain point | Severity |
+Assumes a flat list today. Not checked with reps.
+
+| Step | What Maya does | Pain point | Severity |
 | --- | --- | --- | --- |
-| 1 | | | |
-| 2 | | | |
-| 3 | | | |
-| 4 | | | |
-| 5 | | | |
+| 1. Arrive | Opens Relay at 3:30 | 20 items, no starting point | H |
+| 2. Scan | Reads titles top to bottom | High-stakes items look like routine ones | H |
+| 3. Recall | Reopens the call or thread | Rebuilds context every time | H |
+| 4. Judge | Looks for mistakes | Relay doesn't say what it guessed | H |
+| 5. Fix | Edits items one by one | Repeats the same correction | M |
+| 6. Leave | Joins the next call | Doesn't know what's still pending | M |
 
 ## Ecosystem
 
 ```mermaid
 flowchart LR
-  rep[Rep] -->|request| agent[Agent]
-  agent -->|draft to review| rep
-  agent <-->|data| systems[(Systems)]
+  S[Calls, email, Slack, CRM] -->|signals| R[Relay]
+  R -->|drafts, reasons, flags| Q[Ranked approvals]
+  Q -->|review| M[Maya]
+  M -->|approve, edit, snooze, reject| Q
+  M <-->|chat| R
+  Q -->|approved email| P[Prospect]
+  Q -->|approved message| T[Deal team in Slack]
+  Q -->|approved fields| C[CRM]
+  C -->|forecast data| G[Sales manager]
 ```
+
+## Landscape
+
+From memory, not checked against current products.
+
+| Product | Pattern to borrow or avoid |
+| --- | --- |
+| Superhuman | **Borrow:** keyboard triage that moves you to the next item |
+| Gong, Outreach | **Avoid:** lists where everything looks urgent (unsure of current UI) |
+| GitHub pull requests | **Borrow:** diffs, approved part by part |
+| Cursor, Claude Code | **Borrow:** chat that edits in place. **Avoid:** unread "accept all". |
 
 ## Opportunity areas
 
-1. How might we …
-2. How might we …
+1. **Spend attention where it counts (picked).** How might we focus Maya's 10 minutes on the few approvals that need judgment, and clear the rest safely?
+2. **Review by deal.** How might we let Maya decide once per deal, not once per item?
+3. **Steer by conversation.** How might we let Maya correct many items with one sentence?
 
-**We're picking:** one, and why.
+**Why the first:** it addresses three of the four high-severity pains (steps 1, 2 and 4). We still borrow deal context on every row and chat for bulk changes.
+
+### How it works
+
+| Signal | What it controls | Rule |
+| --- | --- | --- |
+| Risk | The group | Cost of a mistake: **Needs your judgment**, **Quick check** or **Routine** |
+| Importance | The order within a group | Deal value and how soon it matters |
+| Certainty | A flag on the item | What Relay guessed, such as "Dana only said 'end of quarter'". Never a percentage. |
+
+Only Routine can be approved as a group. Anything flagged is never Routine.
 
 ## Success metrics
 
 | Metric | Event | How it's calculated |
 | --- | --- | --- |
-| North Star | | |
-| Time to intent | first event with `intent: true` | Median time from session start |
-| Funnel | `FUNNEL` in `lib/metrics.ts` | Sessions reaching each step, in order |
+| **North Star: priorities cleared in 10 minutes** | `queue_viewed`, `priority_cleared` | Sessions where every "Needs your judgment" item is decided (snoozing counts) within 10 minutes of session start ÷ sessions that saw the queue |
+| Time to first decision (time-to-intent) | first `approval_decided` | Median time from session start |
+| Edited before approval | `approval_decided` with `edited: true` | Edited approvals ÷ all approvals |
+| Chat requests that worked | `chat_message_sent`, `chat_command_applied` | Commands applied ÷ messages sent |
+| **Guardrail: flags approved unread**, under 10% | `approval_decided` with `flagged: true`, `flagChecked: false` | Flagged items approved without opening the flag ÷ flagged items approved |
+
+**Funnel:** `page_view` → `queue_viewed` → `approval_decided` → `priority_cleared`
+
+Without the guardrail, rubber-stamping would look like success.
 
 ## Scope
 
-- **In:**
-- **Out:**
-- **Riskiest assumption:**
+For a 40-minute build.
+
+- **In:** 20 approvals across all three types; ranked groups and flags; approve, reject, snooze, undo; field-by-field CRM approval; scripted chat that changes the list; a full review and edit view for email.
+- **Out:** real sending, integrations, a live chat model, full Slack and CRM views, ranking settings, learning from edits, mobile.
+- **Riskiest assumption:** that Maya trusts Relay's ranking. One risky item under Routine breaks it, so every item shows why it's in its group.

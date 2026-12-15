@@ -18,12 +18,21 @@ export type Breakdown = {
  * EDIT THIS PART FOR EACH PRODUCT, then run `npm run seed`.
  * ------------------------------------------------------------------ */
 
+/** The first group of approvals has to be decided within this time. */
+const PRIORITY_LIMIT_MS = 10 * 60_000;
+
+const ratio = (part: number, whole: number) =>
+  whole === 0 ? "–" : `${Math.round((part / whole) * 100)}%`;
+
+const approved = (events: StoredEvent[]) =>
+  events.filter((e) => e.name === "approval_decided" && e.props.decision === "approved");
+
 /** Funnel steps, in order. These are event names passed to track(). */
 export const FUNNEL: readonly string[] = [
   "page_view",
-  "cta_clicked",
-  "item_opened",
-  "item_completed",
+  "queue_viewed",
+  "approval_decided",
+  "priority_cleared",
 ];
 
 /** The one big number. `compute` returns null when there's nothing to show yet. */
@@ -33,28 +42,66 @@ export const NORTH_STAR: {
   compute: (events: StoredEvent[]) => number | null;
   format: (value: number) => string;
 } = {
-  label: "Items completed",
-  description: "Placeholder. Set the real North Star in lib/metrics.ts.",
-  compute: (events) =>
-    events.length === 0 ? null : events.filter((e) => e.name === "item_completed").length,
-  format: (value) => value.toLocaleString("en-US"),
+  label: "Priorities cleared in 10 minutes",
+  description:
+    "Sessions where every “Needs your judgment” approval was decided within 10 minutes.",
+  compute: (events) => {
+    const viewed = new Set(events.filter((e) => e.name === "queue_viewed").map((e) => e.sessionId));
+    if (viewed.size === 0) return null;
+    const cleared = new Set(
+      events
+        .filter(
+          (e) =>
+            e.name === "priority_cleared" &&
+            e.msSinceSessionStart <= PRIORITY_LIMIT_MS &&
+            viewed.has(e.sessionId),
+        )
+        .map((e) => e.sessionId),
+    );
+    return cleared.size / viewed.size;
+  },
+  format: (value) => `${Math.round(value * 100)}%`,
 };
 
 /** Label for the median time to the first event with `intent: true`. */
-export const INTENT_LABEL = "Median time to intent";
+export const INTENT_LABEL = "Median time to first decision";
 
 /**
  * Input metrics, shown as a row of up to 3 numbers under the North Star.
  * Add `guardrail: "Guardrail: aim for under 10%"` and return `warn: true`
  * for a metric that should stay low.
- *
- * Example:
- *   {
- *     label: "Edit rate",
- *     compute: (events) => ({ value: "12%", detail: "12 of 100 approvals were edited" }),
- *   }
  */
-export const INPUT_METRICS: Metric[] = [];
+export const INPUT_METRICS: Metric[] = [
+  {
+    label: "Flags approved unread",
+    guardrail: "Guardrail: aim for under 10%",
+    compute: (events) => {
+      const flagged = approved(events).filter((e) => e.props.flagged === true);
+      const unread = flagged.filter((e) => e.props.flagChecked !== true).length;
+      return {
+        value: ratio(unread, flagged.length),
+        detail: `${unread} of ${flagged.length} flagged approvals`,
+        warn: flagged.length > 0 && unread / flagged.length >= 0.1,
+      };
+    },
+  },
+  {
+    label: "Edited before approval",
+    compute: (events) => {
+      const all = approved(events);
+      const edited = all.filter((e) => e.props.edited === true).length;
+      return { value: ratio(edited, all.length), detail: `${edited} of ${all.length} approved items` };
+    },
+  },
+  {
+    label: "Chat requests that worked",
+    compute: (events) => {
+      const sent = events.filter((e) => e.name === "chat_message_sent").length;
+      const applied = events.filter((e) => e.name === "chat_command_applied").length;
+      return { value: ratio(applied, sent), detail: `${applied} of ${sent} messages changed the list` };
+    },
+  },
+];
 
 /**
  * Breakdowns, each shown as a table with bars, such as "rejects by reason".

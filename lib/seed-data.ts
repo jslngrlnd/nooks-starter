@@ -1,13 +1,21 @@
 import type { EventProps, StoredEvent } from "./events";
-import { FUNNEL, WINDOW_DAYS } from "./metrics";
+import { WINDOW_DAYS } from "./metrics";
 
 export const SEED_SESSIONS = 50;
 
 const MINUTE = 60_000;
 const DAY = 86_400_000;
 
-/** Chance of going from one funnel step to the next. The last value repeats. */
-const STEP_RATES = [0.74, 0.81, 0.62];
+/** The 20 approvals in the queue, by risk group. Anything flagged is never routine. */
+const QUEUE = [
+  ...group("judgment", 5, 3),
+  ...group("check", 7, 2),
+  ...group("routine", 8, 0),
+];
+
+function group(name: string, count: number, flagged: number) {
+  return Array.from({ length: count }, (_, i) => ({ group: name, flagged: i < flagged }));
+}
 
 /** Small seeded random generator, so every run produces the same shape of data. */
 function mulberry32(seed: number) {
@@ -20,8 +28,8 @@ function mulberry32(seed: number) {
 }
 
 /**
- * 50 fake sessions over the dashboard window, built from FUNNEL so they always
- * match the current product. Every event has `seeded: true`.
+ * 50 fake sessions over the dashboard window, using the same events and props as
+ * the app (see "Success metrics" in docs/design.md). Every event has `seeded: true`.
  */
 export function generateSeedEvents(now: number): StoredEvent[] {
   const random = mulberry32(42);
@@ -50,13 +58,55 @@ export function generateSeedEvents(now: number): StoredEvent[] {
 
     add("page_view", { path: "/" });
 
-    let intentSent = false;
-    const steps = FUNNEL[0] === "page_view" ? FUNNEL.slice(1) : FUNNEL;
-    for (const [i, name] of steps.entries()) {
-      if (random() > STEP_RATES[Math.min(i, STEP_RATES.length - 1)]) break;
-      elapsed += skewed(i === 0 ? 16_000 : 28_000);
-      add(name, intentSent ? {} : { intent: true });
-      intentSent = true;
+    if (random() < 0.94) {
+      elapsed += between(400, 1800);
+      add("queue_viewed", { count: QUEUE.length });
+      if (random() < 0.87) reviewQueue();
+    }
+
+    function reviewQueue() {
+      // Some breaks end early, so the rep stops partway down the list.
+      const stopAfter = random() < 0.72 ? Math.round(between(5, 20)) : Math.round(between(1, 5));
+      elapsed += skewed(9_000);
+      for (const [i, item] of QUEUE.slice(0, stopAfter).entries()) {
+        const id = `approval-${i + 1}`;
+        const flagChecked = item.flagged && random() < 0.93;
+        const roll = random();
+        const decision = roll < 0.74 ? "approved" : roll < 0.9 ? "snoozed" : "rejected";
+        const edited = decision === "approved" && random() < (item.group === "judgment" ? 0.4 : 0.1);
+
+        if (flagChecked) {
+          elapsed += skewed(6_000);
+          add("flag_opened", { id });
+        }
+        if (edited) {
+          elapsed += skewed(35_000);
+          add("draft_edited", { id });
+        }
+        // Every third approval is a CRM update, decided field by field.
+        if (i % 3 === 2 && decision !== "snoozed") {
+          elapsed += skewed(5_000);
+          add("field_decided", { id, accepted: decision === "approved" });
+        }
+        elapsed += skewed(item.group === "judgment" ? 40_000 : item.group === "check" ? 14_000 : 4_000);
+        add("approval_decided", {
+          id,
+          intent: true,
+          decision,
+          group: item.group,
+          flagged: item.flagged,
+          flagChecked,
+          edited,
+        });
+        if (QUEUE[i + 1]?.group !== "judgment" && item.group === "judgment") {
+          add("priority_cleared", {});
+        }
+        if (random() < 0.07) {
+          elapsed += skewed(12_000);
+          add("chat_message_sent", {});
+          if (random() < 0.82) add("chat_command_applied", {});
+        }
+      }
     }
 
     const extraViews = Math.floor(random() * 3);
