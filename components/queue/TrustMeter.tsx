@@ -59,7 +59,7 @@ export function TrustMeter({
             <li
               key={t.category}
               data-category={t.category}
-              className={`rounded-xl border bg-surface px-4 py-3 ${
+              className={`rounded-xl border bg-surface px-4 py-2.5 ${
                 t.eligible || on ? "border-accent" : "border-line"
               }`}
             >
@@ -77,12 +77,12 @@ export function TrustMeter({
                   style={{ left: `${THRESHOLD * 100}%` }}
                 />
               </div>
-              <p className="mt-2 text-xs text-muted tabular-nums">
+              <p className="mt-1.5 text-xs text-muted tabular-nums">
                 {t.unedited} of {t.reviewed} approved without edits
               </p>
-              <div className="mt-2 min-h-8 text-sm" aria-live="polite">
+              <div className="mt-1.5 flex min-h-7 items-center text-xs" aria-live="polite">
                 {on ? (
-                  <p className="flex items-center justify-between gap-2">
+                  <p className="flex w-full items-center justify-between gap-2">
                     <span className="font-medium">
                       <span aria-hidden>✓ </span>Auto-send on
                     </span>
@@ -98,15 +98,15 @@ export function TrustMeter({
                   <button
                     type="button"
                     onClick={() => onEnable(t)}
-                    className="w-full rounded-lg bg-ink px-3 py-1.5 font-medium text-page hover:opacity-85"
+                    className="w-full rounded-lg border border-ink px-3 py-1 font-medium hover:bg-page"
                   >
                     Turn on auto-send
                   </button>
                 ) : (
-                  <p className="pt-1 text-muted">
+                  <p className="text-muted">
                     {t.rate < THRESHOLD
-                      ? `Below ${THRESHOLD * 100}%. Keep reviewing.`
-                      : `${needed} more ${needed === 1 ? "review" : "reviews"} to qualify`}
+                      ? `${Math.max(1, THRESHOLD * 100 - pct)} points short of ${THRESHOLD * 100}%`
+                      : `Eligible after ${needed} more ${needed === 1 ? "review" : "reviews"}`}
                   </p>
                 )}
               </div>

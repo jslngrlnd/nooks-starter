@@ -29,6 +29,7 @@ export function ReviewQueue() {
   const decision = decisions[draft.id];
   const reviewed = Object.keys(decisions).length;
   const cleared = reviewed === ORDERED.length;
+  const lastId = history.at(-1);
   const trust = trustByCategory(
     ORDERED.filter((d) => decisions[d.id]).map((d) => ({ category: d.category, decision: decisions[d.id] })),
   );
@@ -305,7 +306,11 @@ export function ReviewQueue() {
             onCancel={() => setEditing(false)}
           />
 
-          <div className="mt-4" aria-live="polite">
+          <div
+            className="sticky bottom-0 z-10 -mx-1 mt-4 flex flex-wrap items-end justify-between gap-3 bg-page/95 px-1 py-3 backdrop-blur"
+            aria-live="polite"
+          >
+            <div className="min-w-0 flex-1">
             {decision ? (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface px-5 py-3">
                 <p className="text-sm">
@@ -355,7 +360,28 @@ export function ReviewQueue() {
                 >
                   Reject <Shortcut>R</Shortcut>
                 </button>
+                {confidenceLevel(draft.confidence) === "Low" && (
+                  <p className="order-first basis-full text-sm text-danger">
+                    Low confidence. Check the evidence before you approve.
+                  </p>
+                )}
               </div>
+            )}
+            </div>
+            {lastId && lastId !== draft.id && decisions[lastId] && !editing && !rejecting && (
+              <p className="flex items-center gap-2 text-sm text-muted">
+                <span>
+                  {decisions[lastId].status === "approved" ? "Approved" : "Rejected"}{" "}
+                  {ORDERED.find((d) => d.id === lastId)?.prospect.name}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => undo(lastId)}
+                  className="rounded-md px-2 py-1 font-medium text-ink hover:bg-surface"
+                >
+                  Undo <Shortcut>Z</Shortcut>
+                </button>
+              </p>
             )}
           </div>
         </div>

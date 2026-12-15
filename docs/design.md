@@ -98,6 +98,7 @@ Newest first. Each entry is one commit you can demo.
 
 | Step | What shipped | Events added | Known gaps |
 |---|---|---|---|
+| Polish | Approve stays visible at the bottom of the window. Only Approve is a filled button. After each decision: "Approved Priya Raman · Undo". Low-confidence drafts warn before approving. Trust cards are more compact and say "4 points short of 90%". | – | – |
 | Dashboard | A "Seeded data" switch replaces the All / Live / Seeded filter. Turning it off is remembered in this browser. | – | No "seeded only" view any more |
 | 5. Dashboard matches the design | North Star (unedited approval rate), time to first send, approvals per minute, edit rate, the under-3-second guardrail, the new funnel, rate by email type, and rejects by reason. Undone decisions no longer count. 50 seeded sessions now look like real review mornings. | none | Approvals per minute and the guardrail are skewed by fast test runs until live data is cleared |
 | Docs | Added jobs to be done to this page | – | – |
