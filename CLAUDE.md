@@ -37,8 +37,12 @@ in a way someone watching can follow.
 - Seed realistic fake data in a typed file in `lib/data.ts`. No lorem ipsum.
 - Event tracking already exists: `track(name, props)` in `lib/track.ts` posts to
   `/api/events`. Every meaningful user action gets an event.
-- `/dashboard` shows traffic, events by name, a funnel, and median time-to-intent.
-  Add new metrics there when we define them.
+- `/dashboard` mirrors the success metrics in `docs/design.md`: the North Star as
+  the big number, every input metric and guardrail, the funnel and time-to-intent,
+  plus traffic and events by name. Each one is computed from tracked events.
+  Set them in the config at the top of `lib/metrics.ts` (`FUNNEL`, `NORTH_STAR`,
+  `INPUT_METRICS`, `BREAKDOWNS`), and make `lib/seed-data.ts` emit the same events.
+  When the metrics on the design page change, update the dashboard in the same step.
 - Deploy with `vercel --prod` (or push to main if git is connected).
 - Product quality bar: real empty, loading and error states, keyboard-friendly,
   clear hierarchy, nothing that looks like a default template.

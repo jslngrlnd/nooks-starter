@@ -1,13 +1,31 @@
+import { REJECT_REASONS } from "../components/queue/decisions";
+import { CATEGORY_ORDER, type Category, DRAFTS } from "./data";
 import type { EventProps, StoredEvent } from "./events";
-import { FUNNEL, WINDOW_DAYS } from "./metrics";
+import { WINDOW_DAYS } from "./metrics";
 
 export const SEED_SESSIONS = 50;
 
 const MINUTE = 60_000;
 const DAY = 86_400_000;
 
-/** Chance of going from one funnel step to the next. The last value repeats. */
-const STEP_RATES = [0.74, 0.81, 0.62];
+/* ------------------------------------------------------------------ *
+ * REWRITE THIS PART FOR EACH PRODUCT. It should emit the same events,
+ * with the same props, as the real app.
+ * ------------------------------------------------------------------ */
+
+/** Same order as the queue: grouped by email type. */
+const QUEUE = CATEGORY_ORDER.flatMap((c) => DRAFTS.filter((d) => d.category === c));
+
+/** Chance a draft of each type is approved without edits. Job change is the most reliable. */
+const UNEDITED: Record<Category, number> = {
+  job_change: 0.93,
+  funding: 0.74,
+  pricing_visit: 0.84,
+  event_followup: 0.62,
+};
+
+/** Reject reasons, weighted: wrong facts are the most common. */
+const REASON_WEIGHTS = [0.4, 0.25, 0.2, 0.15];
 
 /** Small seeded random generator, so every run produces the same shape of data. */
 function mulberry32(seed: number) {
@@ -20,14 +38,19 @@ function mulberry32(seed: number) {
 }
 
 /**
- * 50 fake sessions over the dashboard window, built from FUNNEL so they always
- * match the current product. Every event has `seeded: true`.
+ * 50 fake morning review sessions over the dashboard window. Some reps clear
+ * all 40 drafts, some stop part way, a few bounce. Every event has `seeded: true`.
  */
 export function generateSeedEvents(now: number): StoredEvent[] {
   const random = mulberry32(42);
   const between = (min: number, max: number) => min + random() * (max - min);
   // Skewed like real waiting times: most are short, a few are long.
   const skewed = (median: number) => median * Math.exp((random() + random() + random() - 1.5) * 1.5);
+  const pick = (weights: number[]) => {
+    let r = random();
+    for (const [i, w] of weights.entries()) if ((r -= w) < 0) return i;
+    return weights.length - 1;
+  };
 
   const events: StoredEvent[] = [];
 
@@ -49,35 +72,62 @@ export function generateSeedEvents(now: number): StoredEvent[] {
     };
 
     add("page_view", { path: "/" });
+    if (random() < 0.08) continue; // bounced
 
-    let intentSent = false;
-    const steps = FUNNEL[0] === "page_view" ? FUNNEL.slice(1) : FUNNEL;
-    for (const [i, name] of steps.entries()) {
-      if (random() > STEP_RATES[Math.min(i, STEP_RATES.length - 1)]) break;
-      elapsed += skewed(i === 0 ? 16_000 : 28_000);
-      add(name, intentSent ? {} : { intent: true });
-      intentSent = true;
+    const clears = random() < 0.3;
+    const reviewCount = clears ? QUEUE.length : Math.round(between(3, 24));
+    let approved = 0;
+    let rejected = 0;
+    const decisionStart = elapsed;
+
+    for (const draft of QUEUE.slice(0, reviewCount)) {
+      elapsed += navigate();
+      add("draft_viewed", { draftId: draft.id, category: draft.category });
+      // About 1 in 16 approvals is a rubber stamp under 3 seconds.
+      const rushed = random() < 0.06;
+      const msOnDraft = Math.round(rushed ? between(700, 2900) : Math.max(3000, skewed(11_000)));
+      elapsed += msOnDraft;
+      const props = { draftId: draft.id, category: draft.category, msOnDraft };
+
+      if (rushed || random() < UNEDITED[draft.category]) {
+        add("draft_approved", { ...props, edited: false, ...(approved === 0 ? { intent: true } : {}) });
+        approved++;
+      } else if (random() < 0.55) {
+        elapsed += skewed(25_000); // time spent editing
+        add("draft_approved", { ...props, edited: true, ...(approved === 0 ? { intent: true } : {}) });
+        approved++;
+      } else {
+        add("draft_rejected", { ...props, reason: REJECT_REASONS[pick(REASON_WEIGHTS)].value });
+        rejected++;
+      }
     }
 
-    const extraViews = Math.floor(random() * 3);
-    for (let v = 0; v < extraViews; v++) {
-      elapsed += skewed(20_000);
-      add("page_view", { path: "/" });
+    if (clears) {
+      add("queue_cleared", { approved, rejected, msTotal: Math.round(elapsed - decisionStart) });
+      if (random() < 0.35) {
+        elapsed += skewed(8_000);
+        add("autosend_enabled", { category: "job_change", rate: 0.92, reviewed: 20 });
+      }
     }
   }
 
   return events.sort((a, b) => a.ts - b.ts);
 
-  /** Mostly weekday working hours, a bit busier recently, never in the future. */
+  /** Moving to the next draft takes a moment. */
+  function navigate() {
+    return between(300, 1200);
+  }
+
+  /** Mostly weekday mornings, a bit busier recently, never in the future. */
   function pickStart(): number {
     for (let attempt = 0; attempt < 50; attempt++) {
       const daysAgo = Math.floor(Math.pow(random(), 1.3) * (WINDOW_DAYS - 1));
       const day = new Date(now - daysAgo * DAY);
       const weekend = day.getDay() === 0 || day.getDay() === 6;
       if (weekend && random() > 0.15) continue;
-      day.setHours(8, 0, 0, 0);
-      const start = day.getTime() + between(0, 10 * 60) * MINUTE;
-      if (start < now - 15 * MINUTE) return Math.round(start);
+      day.setHours(8, 30, 0, 0);
+      const start = day.getTime() + between(0, 90) * MINUTE;
+      if (start < now - 60 * MINUTE) return Math.round(start);
     }
     return Math.round(now - between(1, 3) * DAY);
   }

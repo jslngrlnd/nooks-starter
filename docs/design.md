@@ -98,6 +98,7 @@ Newest first. Each entry is one commit you can demo.
 
 | Step | What shipped | Events added | Known gaps |
 |---|---|---|---|
+| 5. Dashboard matches the design | North Star (unedited approval rate), time to first send, approvals per minute, edit rate, the under-3-second guardrail, the new funnel, rate by email type, and rejects by reason. Undone decisions no longer count. 50 seeded sessions now look like real review mornings. | none | Approvals per minute and the guardrail are skewed by fast test runs until live data is cleared |
 | Docs | Added jobs to be done to this page | – | – |
 | 4. Trust meter | A card for each email type shows the share approved without edits (last week's sample history plus today), against a 90% line. At 90% over 20+ reviews, "Turn on auto-send" appears. Job change qualifies after 2 unedited approvals. | `autosend_enabled`, `autosend_disabled` (`category`, `rate`, `reviewed`) | Auto-send stays on if the rate later drops below 90%. Nothing is actually auto-sent. |
 | 3. Edit before approving | **E** edits the subject and email in place; **⌘↵** saves and sends; **Esc** cancels. Shortcuts pause while typing. Empty fields can't be saved. | `draft_approved` now sends `edited: true` only when the text changed | Edits aren't saved after a refresh |

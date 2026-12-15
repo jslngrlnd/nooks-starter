@@ -1,4 +1,22 @@
+import { REJECT_REASONS } from "../components/queue/decisions";
+import { CATEGORIES, CATEGORY_ORDER } from "./data";
 import type { StoredEvent } from "./events";
+
+export type Metric = {
+  label: string;
+  /** Marks a metric that should stay low, with its target. */
+  guardrail?: string;
+  compute: (events: StoredEvent[]) => { value: string; detail: string; warn?: boolean };
+};
+
+export type Breakdown = {
+  title: string;
+  description: string;
+  columns: string[];
+  rows: (events: StoredEvent[]) => { key: string; label: string; share: number; value: string; extra?: string }[];
+};
+
+const pct = (share: number) => `${Math.round(share * 100)}%`;
 
 /* ------------------------------------------------------------------ *
  * EDIT THIS PART FOR EACH PRODUCT, then run `npm run seed`.
@@ -7,10 +25,13 @@ import type { StoredEvent } from "./events";
 /** Funnel steps, in order. These are event names passed to track(). */
 export const FUNNEL: readonly string[] = [
   "page_view",
-  "cta_clicked",
-  "item_opened",
-  "item_completed",
+  "draft_viewed",
+  "draft_approved",
+  "queue_cleared",
 ];
+
+/** Label for the median time to the first event with `intent: true`. */
+export const INTENT_LABEL = "Median time to first send";
 
 /** The one big number. `compute` returns null when there's nothing to show yet. */
 export const NORTH_STAR: {
@@ -19,12 +40,125 @@ export const NORTH_STAR: {
   compute: (events: StoredEvent[]) => number | null;
   format: (value: number) => string;
 } = {
-  label: "Items completed",
-  description: "Placeholder. Set the real North Star in lib/metrics.ts.",
-  compute: (events) =>
-    events.length === 0 ? null : events.filter((e) => e.name === "item_completed").length,
-  format: (value) => value.toLocaleString("en-US"),
+  label: "Unedited approval rate",
+  description: "Drafts approved without edits, out of every approve or reject. Undone decisions don’t count.",
+  compute: (events) => {
+    const all = decisions(events);
+    return all.length === 0 ? null : all.filter(isUnedited).length / all.length;
+  },
+  format: (value) => pct(value),
 };
+
+/** Input metrics, shown as a row of numbers under the North Star. */
+export const INPUT_METRICS: Metric[] = [
+  {
+    label: "Approvals per minute",
+    compute: (events) => {
+      let approvals = 0;
+      let ms = 0;
+      let sessions = 0;
+      for (const list of bySession(decisions(events)).values()) {
+        if (list.length < 2) continue;
+        approvals += list.filter((d) => d.name === "draft_approved").length;
+        ms += list.at(-1)!.ts - list[0].ts;
+        sessions++;
+      }
+      return ms === 0
+        ? { value: "–", detail: "Needs a session with 2 or more decisions" }
+        : {
+            value: (approvals / (ms / 60_000)).toFixed(1),
+            detail: `From first to last decision, across ${sessions} ${sessions === 1 ? "session" : "sessions"}`,
+          };
+    },
+  },
+  {
+    label: "Edit rate",
+    compute: (events) => {
+      const approved = decisions(events).filter((d) => d.name === "draft_approved");
+      const edited = approved.filter((d) => d.props.edited === true).length;
+      return approved.length === 0
+        ? { value: "–", detail: "No approvals yet" }
+        : { value: pct(edited / approved.length), detail: `${edited} of ${approved.length} approvals were edited` };
+    },
+  },
+  {
+    label: "Approved in under 3 seconds",
+    guardrail: "Guardrail: aim for under 10%",
+    compute: (events) => {
+      const approved = decisions(events).filter((d) => d.name === "draft_approved");
+      const fast = approved.filter((d) => Number(d.props.msOnDraft) < 3000).length;
+      return approved.length === 0
+        ? { value: "–", detail: "No approvals yet" }
+        : {
+            value: pct(fast / approved.length),
+            detail: `${fast} of ${approved.length} approvals. A high number means rubber-stamping.`,
+            warn: fast / approved.length > 0.1,
+          };
+    },
+  },
+];
+
+/** Breakdowns, each shown as a table with bars. */
+export const BREAKDOWNS: Breakdown[] = [
+  {
+    title: "Unedited approval rate by email type",
+    description: "Auto-send unlocks at 90%",
+    columns: ["Email type", "Unedited", "Decisions"],
+    rows: (events) => {
+      const all = decisions(events);
+      return CATEGORY_ORDER.map((category) => {
+        const mine = all.filter((d) => d.props.category === category);
+        const rate = mine.length ? mine.filter(isUnedited).length / mine.length : 0;
+        return {
+          key: category,
+          label: CATEGORIES[category].label,
+          share: rate,
+          value: mine.length ? pct(rate) : "–",
+          extra: mine.length.toLocaleString("en-US"),
+        };
+      });
+    },
+  },
+  {
+    title: "Rejects by reason",
+    description: "What the agent should learn from",
+    columns: ["Reason", "Rejects"],
+    rows: (events) => {
+      const rejected = decisions(events).filter((d) => d.name === "draft_rejected");
+      const counts = REJECT_REASONS.map((r) => ({
+        ...r,
+        count: rejected.filter((d) => d.props.reason === r.value).length,
+      }));
+      const max = Math.max(1, ...counts.map((c) => c.count));
+      return counts.map((c) => ({
+        key: c.value,
+        label: c.label,
+        share: c.count / max,
+        value: c.count.toLocaleString("en-US"),
+      }));
+    },
+  },
+];
+
+const isUnedited = (d: StoredEvent) => d.name === "draft_approved" && d.props.edited !== true;
+
+/**
+ * The approve or reject that stands for each draft in each session.
+ * A later decision replaces an earlier one, and decision_undone removes it.
+ */
+export function decisions(events: StoredEvent[]) {
+  const standing: StoredEvent[] = [];
+  for (const list of bySession(events).values()) {
+    const byDraft = new Map<string, StoredEvent>();
+    for (const e of list) {
+      const id = String(e.props.draftId);
+      if (e.name === "draft_approved" || e.name === "draft_rejected") byDraft.set(id, e);
+      else if (e.name === "decision_undone") byDraft.delete(id);
+    }
+    standing.push(...byDraft.values());
+  }
+  return standing.sort((a, b) => a.ts - b.ts);
+}
 
 /** Everything on the dashboard covers this window. */
 export const WINDOW_DAYS = 14;
