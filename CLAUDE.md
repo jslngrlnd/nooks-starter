@@ -25,10 +25,12 @@ in a way someone watching can follow.
 ## The design pass always produces (in docs/design.md, and shown at /design in the app)
 1. Problem statement: one sentence, written as user + need + insight.
 2. Target user: one primary persona, plus 2 supporting user types in a line each.
-3. Current journey: 5–7 steps with the pain point at each one.
-4. Opportunity areas: 2–3 of them, and the one we're picking.
-5. Success metrics: one North Star metric plus 3–4 input metrics, each tied to a tracked event.
-6. Scope: what's in, and what's explicitly out.
+3. Jobs to be done: "When… I want to… so I can…" for the main job, an emotional
+   job, a social job and a supporting user's job, each tied to a feature or event.
+4. Current journey: 5–7 steps with the pain point at each one.
+5. Opportunity areas: 2–3 of them, and the one we're picking.
+6. Success metrics: one North Star metric plus 3–4 input metrics, each tied to a tracked event.
+7. Scope: what's in, and what's explicitly out.
 
 ## Tech defaults (don't re-decide these unless I ask)
 - Next.js (App Router) + TypeScript + Tailwind. No extra UI libraries unless needed.
