@@ -89,6 +89,7 @@ Newest first. Each entry is one commit you can demo.
 
 | Step | What shipped | Events added | Known gaps |
 |---|---|---|---|
+| 4. Trust meter | A card for each email type shows the share approved without edits (last week's sample history plus today), against a 90% line. At 90% over 20+ reviews, "Turn on auto-send" appears. Job change qualifies after 2 unedited approvals. | `autosend_enabled`, `autosend_disabled` (`category`, `rate`, `reviewed`) | Auto-send stays on if the rate later drops below 90%. Nothing is actually auto-sent. |
 | 3. Edit before approving | **E** edits the subject and email in place; **⌘↵** saves and sends; **Esc** cancels. Shortcuts pause while typing. Empty fields can't be saved. | `draft_approved` now sends `edited: true` only when the text changed | Edits aren't saved after a refresh |
 | 2. Decide | **A** approves, **R** + **1–4** rejects with a reason, **Z** undoes. Progress bar and "Queue cleared" message. | `draft_approved`, `draft_rejected`, `decision_undone`, `queue_cleared` | An undone decision still counts on the dashboard |
 | 1. Review queue | 40 drafts in 4 email types, grouped in a list. Each card shows the trigger, source and confidence. 7 drafts have a mistake the evidence reveals. | `draft_viewed` | – |

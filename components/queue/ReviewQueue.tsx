@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CATEGORIES, CATEGORY_ORDER, DRAFTS, REP } from "@/lib/data";
+import { CATEGORIES, CATEGORY_ORDER, type Category, DRAFTS, REP } from "@/lib/data";
 import { track } from "@/lib/track";
 import { confidenceLevel } from "./confidence";
 import { type Content, DraftCard } from "./DraftCard";
+import { type Trust, TrustMeter, trustByCategory } from "./TrustMeter";
 import { type Decision, REJECT_REASONS, type RejectReason, reasonLabel } from "./decisions";
 
 // Grouped by email type, so similar drafts are reviewed together.
@@ -22,11 +23,15 @@ export function ReviewQueue() {
   const [rejecting, setRejecting] = useState(false);
   const [editing, setEditing] = useState(false);
   const [edits, setEdits] = useState<Record<string, Content>>({});
+  const [autoSend, setAutoSend] = useState<Set<Category>>(new Set());
 
   const draft = ORDERED[index];
   const decision = decisions[draft.id];
   const reviewed = Object.keys(decisions).length;
   const cleared = reviewed === ORDERED.length;
+  const trust = trustByCategory(
+    ORDERED.filter((d) => decisions[d.id]).map((d) => ({ category: d.category, decision: decisions[d.id] })),
+  );
   const content = edits[draft.id] ?? { subject: draft.subject, body: draft.body };
 
   const viewedAt = useRef(new Map<string, number>());
@@ -118,6 +123,20 @@ export function ReviewQueue() {
     },
     [decisions],
   );
+
+  function setAutoSendFor(t: Trust, on: boolean) {
+    void track(on ? "autosend_enabled" : "autosend_disabled", {
+      category: t.category,
+      rate: Math.round(t.rate * 1000) / 1000,
+      reviewed: t.reviewed,
+    });
+    setAutoSend((all) => {
+      const next = new Set(all);
+      if (on) next.add(t.category);
+      else next.delete(t.category);
+      return next;
+    });
+  }
 
   /** Saves the rep's edit and approves. Unchanged text counts as unedited. */
   const saveEdit = useCallback(
@@ -211,6 +230,13 @@ export function ReviewQueue() {
           style={{ width: `${(reviewed / ORDERED.length) * 100}%` }}
         />
       </div>
+
+      <TrustMeter
+        trust={trust}
+        enabled={autoSend}
+        onEnable={(t) => setAutoSendFor(t, true)}
+        onDisable={(t) => setAutoSendFor(t, false)}
+      />
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[300px_1fr]">
         <nav aria-label="Drafts" className="lg:sticky lg:top-6 lg:self-start">
