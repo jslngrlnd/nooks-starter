@@ -3,35 +3,40 @@
 /* Every colour in the app comes from these tokens. Re-theme here, not in components. */
 :root {
   color-scheme: light;
-  --page: #f9f9f9;
+  --page: #f3f4f8;
   --surface: #ffffff;
-  --ink: #191919;
-  --muted: #666666;
-  --line: #e7e7e7;
-  --axis: #c2c2c2;
-  --accent: #257de0;
-  --accent-soft: #cce3fd;
+  --ink: #1a1c2b;
+  --muted: #5d6175;
+  --line: #dcdfe9;
+  --axis: #b6bacb;
+  --accent: #3346d3;
+  --accent-soft: #dde1fb;
   --series-2: #f47230;
   --notice: #fff4d6;
   --notice-ink: #5c4300;
   --danger: #b42324;
+  /* Highlighter. Only for words Relay guessed. */
+  --mark: #ffe66b;
+  --mark-ink: #1a1c2b;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --page: #0b0b0b;
-    --surface: #191919;
-    --ink: #efefef;
-    --muted: #9c9c9c;
-    --line: #303030;
-    --axis: #474747;
-    --accent: #338ced;
-    --accent-soft: #0f3157;
+    --page: #12131c;
+    --surface: #1b1d29;
+    --ink: #eceef6;
+    --muted: #a0a4b8;
+    --line: #2f3243;
+    --axis: #4a4e64;
+    --accent: #8b98ff;
+    --accent-soft: #272d5c;
     --series-2: #e76624;
     --notice: #3a2d0a;
     --notice-ink: #fbd98a;
     --danger: #f08081;
+    --mark: #6b5a08;
+    --mark-ink: #fff3b0;
   }
 }
 
@@ -48,7 +53,9 @@
   --color-notice: var(--notice);
   --color-notice-ink: var(--notice-ink);
   --color-danger: var(--danger);
-  --font-sans: var(--font-geist-sans), system-ui, sans-serif;
+  --color-mark: var(--mark);
+  --color-mark-ink: var(--mark-ink);
+  --font-sans: var(--font-schibsted), system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, monospace;
 }
 

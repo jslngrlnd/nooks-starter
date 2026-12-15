@@ -68,13 +68,21 @@ From memory, not checked against current products.
 
 **Why the first:** it addresses three of the four high-severity pains (steps 1, 2 and 4). We still borrow deal context on every row and chat for bulk changes.
 
+### Direction
+
+| Direction | Trade-off |
+| --- | --- |
+| **Ranked list with chat (picked)** | Shows all 20, and chat visibly changes the list. Dense, so hierarchy matters most. |
+| One at a time | Fast and focused, but no overview to triage from |
+| Chat-led briefing | Feels most like an agent, but items scroll away |
+
 ### How it works
 
 | Signal | What it controls | Rule |
 | --- | --- | --- |
 | Risk | The group | Cost of a mistake: **Needs your judgment**, **Quick check** or **Routine** |
-| Importance | The order within a group | Deal value and how soon it matters |
-| Certainty | A flag on the item | What Relay guessed, such as "Dana only said 'end of quarter'". Never a percentage. |
+| Importance | The order within a group | Soonest first, then the largest deal |
+| Certainty | A flag on the item | What Relay guessed, such as "Elena only said 'end of quarter'". Never a percentage. |
 
 Only Routine can be approved as a group. Anything flagged is never Routine.
 
