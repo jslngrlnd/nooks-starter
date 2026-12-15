@@ -14,6 +14,15 @@ An SDR who starts the day with 40 agent-drafted emails needs to clear them fast 
 - **SDR manager:** sets the auto-send policy and watches quality.
 - **RevOps admin:** configures the agent, guardrails and deliverability.
 
+## Jobs to be done
+
+| Who | When… | I want to… | So I can… | Where the build answers it |
+| --- | --- | --- | --- | --- |
+| **Maya (main job)** | I sit down at 9:00 with 40 drafts and a call block at 10:00 | clear them quickly, catching the few that are wrong | start calling on time without embarrassing myself with a prospect | Evidence on every card; **A / E / R** keys |
+| Maya (emotional) | I'm about to send an email in my name that I didn't write | feel sure the facts are right without checking 3 tabs | trust what goes out under my name | Trigger, source and confidence, plus the agent's note |
+| Maya (social) | my manager reviews my outreach | show my approvals were judgment, not rubber-stamping | be seen as careful, and earn more autonomy | Reject reasons; the under-3-second guardrail |
+| SDR manager | an email type has been reliable for weeks | let the agent send it without review | give my team hours back without risking the brand | Trust meter with a 90% line; `autosend_enabled` |
+
 ## Landscape
 
 | Product | Type | Borrow or avoid |
@@ -89,6 +98,7 @@ Newest first. Each entry is one commit you can demo.
 
 | Step | What shipped | Events added | Known gaps |
 |---|---|---|---|
+| Docs | Added jobs to be done to this page | – | – |
 | 4. Trust meter | A card for each email type shows the share approved without edits (last week's sample history plus today), against a 90% line. At 90% over 20+ reviews, "Turn on auto-send" appears. Job change qualifies after 2 unedited approvals. | `autosend_enabled`, `autosend_disabled` (`category`, `rate`, `reviewed`) | Auto-send stays on if the rate later drops below 90%. Nothing is actually auto-sent. |
 | 3. Edit before approving | **E** edits the subject and email in place; **⌘↵** saves and sends; **Esc** cancels. Shortcuts pause while typing. Empty fields can't be saved. | `draft_approved` now sends `edited: true` only when the text changed | Edits aren't saved after a refresh |
 | 2. Decide | **A** approves, **R** + **1–4** rejects with a reason, **Z** undoes. Progress bar and "Queue cleared" message. | `draft_approved`, `draft_rejected`, `decision_undone`, `queue_cleared` | An undone decision still counts on the dashboard |
