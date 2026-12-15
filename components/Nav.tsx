@@ -12,7 +12,7 @@ const LINKS = [
 export function Nav() {
   const pathname = usePathname();
   return (
-    <header className="border-b border-line bg-surface">
+    <header className="border-b border-line bg-chrome">
       <nav
         aria-label="Main"
         className="mx-auto flex h-14 w-full max-w-6xl items-center gap-1 px-5 sm:px-8"

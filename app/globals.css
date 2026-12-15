@@ -5,6 +5,7 @@
   color-scheme: light;
   --page: #f9f9f9;
   --surface: #ffffff;
+  --chrome: #ededed; /* app header, from Figma */
   --ink: #191919;
   --muted: #666666;
   --line: #e7e7e7;
@@ -22,6 +23,7 @@
     color-scheme: dark;
     --page: #0b0b0b;
     --surface: #191919;
+    --chrome: #202020;
     --ink: #efefef;
     --muted: #9c9c9c;
     --line: #303030;
@@ -38,6 +40,7 @@
 @theme inline {
   --color-page: var(--page);
   --color-surface: var(--surface);
+  --color-chrome: var(--chrome);
   --color-ink: var(--ink);
   --color-muted: var(--muted);
   --color-line: var(--line);
