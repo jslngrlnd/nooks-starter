@@ -118,6 +118,8 @@ const tessel: Deal = {
   contact: { name: "Jonah Pike", title: "Sales Ops Manager", email: "jonah.pike@tessel.example" },
 };
 
+export const DEALS: readonly Deal[] = [halden, acme, corvid, quillon, brightloom, northwind, fernway, tessel];
+
 const approvals: Approval[] = [
   /* Needs your judgment */
   {

@@ -6,12 +6,23 @@ import { formatValue, type Approval, type CrmApproval, type Message } from "@/li
 export function Detail({
   approval,
   outcome,
+  guess,
+  edit,
+  requests,
   skipped,
+  onRequest,
   onReopen,
   onToggleField,
 }: {
   approval: Approval;
   outcome?: Outcome;
+  /** The draft still contains something Relay guessed. */
+  guess: boolean;
+  /** The words changed in chat. Empty when the whole draft changed, undefined when nothing did. */
+  edit?: string;
+  /** Changes Maya can ask for in one click. */
+  requests: string[];
+  onRequest: (text: string) => void;
   onReopen: () => void;
   skipped: readonly string[];
   onToggleField: (field: string) => void;
@@ -49,18 +60,34 @@ export function Detail({
         {approval.whyNow} <span className="text-muted">{approval.whyHere}.</span>
       </p>
 
-      {flag && (
+      {flag && guess && (
         <p className="mt-4 text-pretty">
           <mark className="rounded-[2px] bg-mark px-1 py-px font-medium text-mark-ink">{flag.label}.</mark>{" "}
           {flag.detail}
         </p>
       )}
 
-      <div className="mt-6 border-t border-line pt-5">
+      {requests.length > 0 && (
+        <div className="mt-4 flex flex-wrap gap-2 text-sm">
+          {requests.map((request) => (
+            <button
+              key={request}
+              type="button"
+              onClick={() => onRequest(request)}
+              className="min-h-8 rounded-md border border-accent px-2.5 font-medium text-accent hover:bg-accent-soft"
+            >
+              {request}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className="mt-5 border-t border-line pt-5">
         {approval.kind === "crm" ? (
           <Fields
             approval={approval}
             locked={outcome?.decision === "approved" || outcome?.decision === "rejected"}
+            edit={edit}
             skipped={skipped}
             onToggle={onToggleField}
           />
@@ -77,16 +104,18 @@ export function Detail({
               )}
             </dl>
             <div className="mt-4 leading-relaxed whitespace-pre-wrap">
-              <Highlight
+              <Marked
                 text={approval.kind === "email" ? approval.body : approval.message}
-                quote={flag?.quote}
+                guess={flag?.quote}
+                edit={edit}
               />
             </div>
+            {edit === "" && <p className="mt-4 text-sm text-muted">Rewritten in chat</p>}
           </>
         )}
       </div>
 
-      {approval.kind !== "crm" && <Thread messages={approval.thread} />}
+      {approval.kind !== "crm" && approval.thread.length > 0 && <Thread messages={approval.thread} />}
     </article>
   );
 }
@@ -105,11 +134,13 @@ function Line({ label, children }: { label: string; children: React.ReactNode })
 function Fields({
   approval,
   locked,
+  edit,
   skipped,
   onToggle,
 }: {
   approval: CrmApproval;
   locked: boolean;
+  edit?: string;
   skipped: readonly string[];
   onToggle: (field: string) => void;
 }) {
@@ -136,7 +167,7 @@ function Fields({
                 {on && (
                   <ins className="font-medium no-underline">
                     <span className="sr-only">to </span>
-                    <Highlight text={field.to} quote={approval.flag?.quote} />
+                    <Marked text={field.to} guess={approval.flag?.quote} edit={edit} />
                   </ins>
                 )}
               </span>
@@ -167,15 +198,25 @@ function Thread({ messages }: { messages: Message[] }) {
   );
 }
 
-/** Marks the exact words Relay guessed. */
-function Highlight({ text, quote }: { text: string; quote?: string }) {
-  const at = quote ? text.indexOf(quote) : -1;
-  if (!quote || at < 0) return text;
+/** Highlighter for words Relay guessed, pen for words Maya changed in chat. */
+function Marked({ text, guess, edit }: { text: string; guess?: string; edit?: string }) {
+  const editAt = edit ? text.indexOf(edit) : -1;
+  if (edit && editAt >= 0) {
+    return (
+      <>
+        <Marked text={text.slice(0, editAt)} guess={guess} />
+        <span className="underline decoration-accent decoration-2 underline-offset-4">{edit}</span>
+        <Marked text={text.slice(editAt + edit.length)} guess={guess} />
+      </>
+    );
+  }
+  const at = guess ? text.indexOf(guess) : -1;
+  if (!guess || at < 0) return text;
   return (
     <>
       {text.slice(0, at)}
-      <mark className="rounded-[2px] bg-mark box-decoration-clone px-0.5 py-px text-mark-ink">{quote}</mark>
-      {text.slice(at + quote.length)}
+      <mark className="rounded-[2px] bg-mark box-decoration-clone px-0.5 py-px text-mark-ink">{guess}</mark>
+      {text.slice(at + guess.length)}
     </>
   );
 }

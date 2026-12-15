@@ -20,6 +20,7 @@ Maya, an Account Executive with 10 minutes between calls, needs to know which of
 | Maya (emotional) | an agent writes in my name | see what it's unsure about | approve without dread | Certainty flag, `flag_opened` |
 | Maya (social) | a message reaches a buyer or my team | have it sound like me | protect my credibility | Draft editor, `draft_edited` |
 | Maya (follow-up) | the timing isn't right | schedule it or set it aside | come back without keeping a list in my head | Send later, snooze and the Later list, `view_opened` |
+| Maya (teaching) | I correct the same thing twice | tell Relay once | stop repeating myself | Chat, Learned rules, `rule_saved` |
 | Sales manager | I prepare the forecast | trust the CRM changes | call the number confidently | Field-by-field approval, `field_decided` |
 
 ## Current journey
@@ -87,6 +88,13 @@ From memory, not checked against current products.
 
 Only Routine can be approved as a group. Anything flagged is never Routine.
 
+### How Relay learns
+
+1. **Maya acts or gives an instruction.** Chat sits beside the open approval, and suggested fixes sit beside the guess they fix.
+2. **Relay spots a pattern and asks.** Two corrected guesses, two routine approvals or two snoozes on one deal each prompt one suggestion.
+3. **Maya confirms.** Relay never learns silently, and she can see and remove every rule.
+4. **Relay prepares, Maya approves.** It can draft, plan and propose. It never sends on its own.
+
 ## Success metrics
 
 | Metric | Event | How it's calculated |
@@ -95,6 +103,7 @@ Only Routine can be approved as a group. Anything flagged is never Routine.
 | Time to first decision (time-to-intent) | first `approval_decided` | Median time from session start |
 | Edited before approval | `approval_decided` with `edited: true` | Edited approvals ÷ all approvals, sent now or scheduled |
 | Chat requests that worked | `chat_message_sent`, `chat_command_applied` | Commands applied ÷ messages sent |
+| Suggestions accepted | `suggestion_shown`, `suggestion_accepted`, `suggestion_dismissed` | Accepted ÷ shown. If most are dismissed, Relay is adding noise. |
 | **Guardrail: flags approved unread**, under 10% | `approval_decided` with `flagged: true`, `flagChecked: false` | Flagged items approved before the flag was on screen for 2 seconds ÷ flagged items approved |
 
 **Funnel:** `page_view` → `queue_viewed` → `approval_decided` → `priority_cleared`
@@ -105,6 +114,6 @@ Without the guardrail, rubber-stamping would look like success. Undone decisions
 
 For a 40-minute build.
 
-- **In:** 20 approvals across all three types; ranked groups and flags; approve, reject, snooze, undo; scheduled sending; Later and Done lists; field-by-field CRM approval; scripted chat that changes the list; a full review and edit view for email.
-- **Out:** real sending, integrations, a live chat model, full Slack and CRM views, ranking settings, learning from edits, mobile.
+- **In:** 20 approvals across all three types; ranked groups and flags; approve, reject, snooze, undo; scheduled sending; Later and Done lists; field-by-field CRM approval; scripted chat that changes the list, edits drafts, plans the day and saves rules; a full review and edit view for email.
+- **Out:** real sending, integrations, a live chat model, full Slack and CRM views, ranking settings, rules that change future drafts, mobile.
 - **Riskiest assumption:** that Maya trusts Relay's ranking. One risky item under Routine breaks it, so every item shows why it's in its group.

@@ -113,8 +113,16 @@ export function generateSeedEvents(now: number): StoredEvent[] {
         if (random() < 0.07) {
           elapsed += skewed(12_000);
           add("chat_message_sent", {});
+          if (random() < 0.15) add("rule_saved", {});
           if (random() < 0.82) add("chat_command_applied", {});
         }
+      }
+      for (let n = Math.floor(random() * 3); n > 0; n--) {
+        elapsed += skewed(5_000);
+        add("suggestion_shown", {});
+        const answer = random();
+        if (answer < 0.58) add("suggestion_accepted", {});
+        else if (answer < 0.8) add("suggestion_dismissed", {});
       }
       if (random() < 0.4) {
         elapsed += skewed(6_000);

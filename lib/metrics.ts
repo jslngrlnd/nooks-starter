@@ -119,7 +119,29 @@ export const INPUT_METRICS: Metric[] = [
  * Breakdowns, each shown as a table with bars, such as "rejects by reason".
  * `share` is the bar length from 0 to 1.
  */
-export const BREAKDOWNS: Breakdown[] = [];
+export const BREAKDOWNS: Breakdown[] = [
+  {
+    title: "Relay’s suggestions",
+    description: "How many Maya accepted. If most are dismissed, Relay is adding noise.",
+    columns: ["Outcome", "Count", "Of all shown"],
+    rows: (events) => {
+      const count = (name: string) => events.filter((e) => e.name === name).length;
+      const shown = count("suggestion_shown");
+      const row = (label: string, name: string) => ({
+        key: name,
+        label,
+        share: shown === 0 ? 0 : Math.min(count(name) / shown, 1),
+        value: count(name).toLocaleString("en-US"),
+        extra: ratio(count(name), shown),
+      });
+      return [
+        row("Shown", "suggestion_shown"),
+        row("Accepted", "suggestion_accepted"),
+        row("Dismissed", "suggestion_dismissed"),
+      ];
+    },
+  },
+];
 
 /** Everything on the dashboard covers this window. */
 export const WINDOW_DAYS = 14;

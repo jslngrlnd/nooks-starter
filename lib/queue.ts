@@ -14,6 +14,44 @@ export type Outcome = {
 
 type Outcomes = Readonly<Record<string, Outcome | undefined>>;
 
+/** What happens if Maya says yes to a suggestion. */
+export type Offer =
+  | { type: "decide"; ids: readonly string[]; decision: Decision; when?: string }
+  | { type: "say"; text: string; itemId: string }
+  | { type: "add"; approval: Approval; when: string }
+  | { type: "rule"; text: string };
+
+export type Suggestion = {
+  /** Each kind of suggestion is made once. */
+  key: string;
+  accept: string;
+  decline: string;
+  offer: Offer;
+  answer?: "accepted" | "dismissed";
+};
+
+export type ChatMessage = {
+  from: "maya" | "relay";
+  text: string;
+  /** The approval Maya was talking about. */
+  aboutId?: string;
+  /** Approvals to link to, under optional headings. */
+  lists?: { name?: string; ids: readonly string[] }[];
+  suggestion?: Suggestion;
+};
+
+export type Change = {
+  id: string;
+  /** The whole new draft, for emails and Slack. */
+  text?: string;
+  /** A new value, for CRM updates. */
+  field?: { name: string; to: string };
+  /** CRM fields to leave as they are. */
+  skip?: readonly string[];
+  /** The new words, underlined in the draft. */
+  mark?: string;
+};
+
 export type QueueState = {
   items: readonly Approval[];
   view: View;
@@ -23,10 +61,19 @@ export type QueueState = {
   outcomes: Outcomes;
   /** CRM fields Maya unticked, by approval. */
   skippedFields: Readonly<Record<string, readonly string[]>>;
-  /** The latest decision, and what it replaced. */
-  last: { ids: readonly string[]; previous: Outcomes } | null;
+  /** The words changed in chat, by approval. Empty when the whole draft changed. */
+  edits: Readonly<Record<string, string>>;
+  /** Ticked in the list, so chat knows what "these" means. */
+  checked: readonly string[];
+  chat: readonly ChatMessage[];
+  /** What Maya has told Relay to remember. */
+  rules: readonly string[];
+  /** The latest change, and everything it replaced. */
+  last: { label: string; decidedIds: readonly string[]; before: Undoable } | null;
   order: number;
 };
+
+type Undoable = Pick<QueueState, "items" | "outcomes" | "skippedFields" | "edits">;
 
 export type QueueAction =
   | { type: "view"; view: View }
@@ -35,7 +82,15 @@ export type QueueAction =
   | { type: "decide"; ids: readonly string[]; decision: Decision; when?: string }
   | { type: "undo" }
   | { type: "reopen"; id: string }
-  | { type: "toggleField"; id: string; field: string };
+  | { type: "toggleField"; id: string; field: string }
+  | { type: "check"; id: string }
+  | { type: "clearChecked" }
+  | { type: "edit"; changes: readonly Change[] }
+  | { type: "add"; approval: Approval; when?: string }
+  | { type: "say"; message: ChatMessage }
+  | { type: "answer"; key: string; answer: "accepted" | "dismissed" }
+  | { type: "addRule"; text: string }
+  | { type: "removeRule"; text: string };
 
 export const initialQueue: QueueState = {
   items: APPROVALS,
@@ -43,6 +98,10 @@ export const initialQueue: QueueState = {
   selectedIds: {},
   outcomes: {},
   skippedFields: {},
+  edits: {},
+  checked: [],
+  chat: [],
+  rules: [],
   last: null,
   order: 0,
 };
@@ -87,6 +146,35 @@ export function selectedItem(state: QueueState): Approval | null {
   return items.find((a) => a.id === state.selectedIds[state.view]) ?? items[0] ?? null;
 }
 
+/** The text that would go out. Null for CRM updates. */
+export const draftOf = (a: Approval) =>
+  a.kind === "email" ? a.body : a.kind === "slack" ? a.message : null;
+
+/** True while the draft still contains what Relay guessed. */
+export function hasOpenGuess(state: QueueState, a: Approval) {
+  if (!a.flag) return false;
+  const { quote } = a.flag;
+  if (a.kind !== "crm") return draftOf(a)!.includes(quote);
+  const skipped = state.skippedFields[a.id] ?? [];
+  return a.fields.some((f) => f.to === quote && !skipped.includes(f.name));
+}
+
+function applyChange(a: Approval, { text, field }: Change): Approval {
+  if (a.kind === "crm") {
+    if (!field) return a;
+    return { ...a, fields: a.fields.map((f) => (f.name === field.name ? { ...f, to: field.to } : f)) };
+  }
+  if (text === undefined) return a;
+  return a.kind === "email" ? { ...a, body: text } : { ...a, message: text };
+}
+
+const undoable = ({ items, outcomes, skippedFields, edits }: QueueState): Undoable => ({
+  items,
+  outcomes,
+  skippedFields,
+  edits,
+});
+
 const select = (state: QueueState, id: string): QueueState => {
   const view = viewOf(state.outcomes[id]);
   return { ...state, view, selectedIds: { ...state.selectedIds, [view]: id } };
@@ -95,7 +183,7 @@ const select = (state: QueueState, id: string): QueueState => {
 export function queueReducer(state: QueueState, action: QueueAction): QueueState {
   switch (action.type) {
     case "view":
-      return { ...state, view: action.view };
+      return { ...state, view: action.view, checked: [] };
     case "select":
       return select(state, action.id);
     case "move": {
@@ -107,12 +195,21 @@ export function queueReducer(state: QueueState, action: QueueAction): QueueState
     case "decide": {
       const order = state.order + 1;
       const outcomes = { ...state.outcomes };
-      const previous: Record<string, Outcome | undefined> = {};
       for (const id of action.ids) {
-        previous[id] = outcomes[id];
         outcomes[id] = { decision: action.decision, when: action.when, order };
       }
-      const next = { ...state, outcomes, order, last: { ids: action.ids, previous } };
+      const first = state.items.find((a) => a.id === action.ids[0])!;
+      const label =
+        action.ids.length > 1
+          ? `${DECIDED[action.decision]} ${action.ids.length} items`
+          : `${describe(first, outcomes[first.id]!)}: ${first.title}`;
+      const next = {
+        ...state,
+        outcomes,
+        order,
+        checked: [],
+        last: { label, decidedIds: action.ids, before: undoable(state) },
+      };
 
       // Open the next item that's still in this view, going back to the top if needed.
       const before = visible(state);
@@ -126,18 +223,15 @@ export function queueReducer(state: QueueState, action: QueueAction): QueueState
     }
     case "undo": {
       if (!state.last) return state;
-      const restored = {
-        ...state,
-        outcomes: { ...state.outcomes, ...state.last.previous },
-        last: null,
-      };
-      return select(restored, state.last.ids[0]);
+      const restored = { ...state, ...state.last.before, last: null };
+      const id = state.last.decidedIds[0];
+      return id ? select(restored, id) : restored;
     }
     case "reopen": {
       const reopened = {
         ...state,
         outcomes: { ...state.outcomes, [action.id]: undefined },
-        last: state.last?.ids.includes(action.id) ? null : state.last,
+        last: null,
       };
       return select(reopened, action.id);
     }
@@ -153,8 +247,73 @@ export function queueReducer(state: QueueState, action: QueueAction): QueueState
         },
       };
     }
+    case "check":
+      return {
+        ...state,
+        checked: state.checked.includes(action.id)
+          ? state.checked.filter((id) => id !== action.id)
+          : [...state.checked, action.id],
+      };
+    case "clearChecked":
+      return { ...state, checked: [] };
+    case "edit": {
+      const skippedFields = { ...state.skippedFields };
+      const edits = { ...state.edits };
+      for (const change of action.changes) {
+        edits[change.id] = change.mark ?? "";
+        if (change.skip) skippedFields[change.id] = change.skip;
+      }
+      const first = state.items.find((a) => a.id === action.changes[0].id)!;
+      return {
+        ...state,
+        items: state.items.map((a) => {
+          const change = action.changes.find((c) => c.id === a.id);
+          return change ? applyChange(a, change) : a;
+        }),
+        skippedFields,
+        edits,
+        last: { label: `Changed: ${first.title}`, decidedIds: [], before: undoable(state) },
+      };
+    }
+    case "add": {
+      const { approval, when } = action;
+      const order = state.order + 1;
+      const added: QueueState = {
+        ...state,
+        items: [...state.items, approval],
+        order,
+        last: { label: `Added: ${approval.title}`, decidedIds: [], before: undoable(state) },
+      };
+      return when
+        ? { ...added, outcomes: { ...state.outcomes, [approval.id]: { decision: "snoozed", when, order } } }
+        : select(added, approval.id);
+    }
+    case "say":
+      return { ...state, chat: [...state.chat, action.message] };
+    case "answer":
+      return {
+        ...state,
+        chat: state.chat.map((m) =>
+          m.suggestion?.key === action.key
+            ? { ...m, suggestion: { ...m.suggestion, answer: action.answer } }
+            : m,
+        ),
+      };
+    case "addRule":
+      return state.rules.includes(action.text)
+        ? state
+        : { ...state, rules: [...state.rules, action.text] };
+    case "removeRule":
+      return { ...state, rules: state.rules.filter((r) => r !== action.text) };
   }
 }
+
+const DECIDED: Record<Decision, string> = {
+  approved: "Approved",
+  scheduled: "Scheduled",
+  snoozed: "Snoozed",
+  rejected: "Rejected",
+};
 
 const DONE = { email: "Sent", slack: "Posted", crm: "Updated" } as const;
 

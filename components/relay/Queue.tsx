@@ -1,21 +1,26 @@
 "use client";
 
 import { useCallback, useEffect, useEffectEvent, useReducer, useRef, useState } from "react";
+import { answer, planDay, quickRequests, ruleSaved, suggestNext } from "@/lib/assistant";
 import { NEXT_CALL, type Approval } from "@/lib/data";
 import {
-  describe,
+  hasOpenGuess,
   initialQueue,
   queueReducer,
   sections,
   selectedItem,
   viewOf,
+  type ChatMessage,
   type Decision,
+  type QueueAction,
   type QueueState,
+  type Suggestion,
   type View,
 } from "@/lib/queue";
 import { SEND_TIMES, SNOOZE_TIMES } from "@/lib/time";
 import { track } from "@/lib/track";
 import { Action } from "./Action";
+import { Chat } from "./Chat";
 import { Detail } from "./Detail";
 import { Row } from "./Row";
 import { TimeMenu } from "./TimeMenu";
@@ -26,6 +31,8 @@ const VIEWED_AFTER_MS = 1000;
 const FLAG_READ_AFTER_MS = 2000;
 /** Ignores a second press this soon, so a double click can't approve the next item unread. */
 const DOUBLE_PRESS_MS = 400;
+/** A short pause, so a reply reads as an answer. */
+const REPLY_AFTER_MS = 600;
 
 const VIEWS: { id: View; name: string }[] = [
   { id: "review", name: "To review" },
@@ -36,11 +43,16 @@ const VIEWS: { id: View; name: string }[] = [
 /** Kept while the tab is open, so a visit to the dashboard doesn't lose progress. */
 let saved: QueueState | null = null;
 
+const start = (): QueueState =>
+  saved ?? { ...initialQueue, chat: [{ from: "relay", ...planDay(initialQueue) }] };
+
 export function Queue() {
-  const [state, dispatch] = useReducer(queueReducer, null, () => saved ?? initialQueue);
+  const [state, dispatch] = useReducer(queueReducer, null, start);
   const [menu, setMenu] = useState<"schedule" | "snooze" | null>(null);
+  /** A message waiting for its reply. */
+  const [pending, setPending] = useState<{ text: string; aboutId: string | null } | null>(null);
   const readFlags = useRef(new Set<string>());
-  const lastDecisionAt = useRef(0);
+  const justPressed = useRef(false);
 
   const { items, view, outcomes, skippedFields, last } = state;
   const selected = selectedItem(state);
@@ -51,15 +63,17 @@ export function Queue() {
     saved = state;
   }, [state]);
 
+  const onViewed = useEffectEvent(() => {
+    void track("queue_viewed", { count: items.length });
+    const opening = state.chat[0]?.suggestion;
+    if (state.chat.length === 1 && opening) void track("suggestion_shown", { key: opening.key });
+  });
   useEffect(() => {
-    const timer = setTimeout(
-      () => void track("queue_viewed", { count: initialQueue.items.length }),
-      VIEWED_AFTER_MS,
-    );
+    const timer = setTimeout(() => onViewed(), VIEWED_AFTER_MS);
     return () => clearTimeout(timer);
   }, []);
 
-  const flagToRead = selected?.flag && viewOf(outcome) !== "done" ? selected.id : null;
+  const flagToRead = selected && hasOpenGuess(state, selected) && viewOf(outcome) !== "done" ? selected.id : null;
   useEffect(() => {
     if (!flagToRead) return;
     const timer = setTimeout(() => {
@@ -74,12 +88,30 @@ export function Queue() {
     if (selectedId) document.getElementById(`row-${selectedId}`)?.scrollIntoView({ block: "nearest" });
   }, [selectedId]);
 
+  function say(message: Omit<ChatMessage, "from">) {
+    if (message.suggestion) void track("suggestion_shown", { key: message.suggestion.key });
+    dispatch({ type: "say", message: { from: "relay", ...message } });
+  }
+
+  /** Makes a change, then offers a next step if there's a useful one. */
+  function perform(action: QueueAction) {
+    dispatch(action);
+    const next = suggestNext(state, queueReducer(state, action), action);
+    if (next) say(next);
+  }
+
+  /** A button press. Ignored if it follows the last one too quickly. */
+  function press(targets: readonly Approval[], decision: Decision, when?: string) {
+    if (justPressed.current) return;
+    justPressed.current = true;
+    setTimeout(() => (justPressed.current = false), DOUBLE_PRESS_MS);
+    decide(targets, decision, when);
+  }
+
   function decide(targets: readonly Approval[], decision: Decision, when?: string) {
     const open = targets.filter((a) => viewOf(outcomes[a.id]) !== "done");
-    const now = performance.now();
-    if (open.length === 0 || now - lastDecisionAt.current < DOUBLE_PRESS_MS) return;
+    if (open.length === 0) return;
     if (decision === "approved" && open.some((a) => !canApprove(a))) return;
-    lastDecisionAt.current = now;
     setMenu(null);
 
     for (const a of open) {
@@ -97,9 +129,9 @@ export function Queue() {
         from: view,
         kind: a.kind,
         group: a.group,
-        flagged: Boolean(a.flag),
+        flagged: hasOpenGuess(state, a),
         flagChecked: readFlags.current.has(a.id),
-        edited: skipped.length > 0,
+        edited: skipped.length > 0 || a.id in state.edits,
         bulk: open.length > 1,
       });
     }
@@ -107,7 +139,7 @@ export function Queue() {
     const before = items.filter((a) => a.group === "judgment" && !outcomes[a.id]);
     if (before.length > 0 && before.every((a) => open.includes(a))) void track("priority_cleared");
 
-    dispatch({ type: "decide", ids: open.map((a) => a.id), decision, when });
+    perform({ type: "decide", ids: open.map((a) => a.id), decision, when });
   }
 
   /** `reopened` is false when an undo puts the item back in Later, not in the queue. */
@@ -118,7 +150,7 @@ export function Queue() {
 
   function undo() {
     if (!last) return;
-    for (const id of last.ids) trackUndo(id, !last.previous[id]);
+    for (const id of last.decidedIds) trackUndo(id, !last.before.outcomes[id]);
     setMenu(null);
     dispatch({ type: "undo" });
   }
@@ -127,6 +159,68 @@ export function Queue() {
     trackUndo(id, true);
     setMenu(null);
     dispatch({ type: "reopen", id });
+  }
+
+  function send(text: string, aboutId: string | null) {
+    if (pending) return;
+    void track("chat_message_sent", { about: aboutId });
+    dispatch({ type: "say", message: { from: "maya", text, aboutId: aboutId ?? undefined } });
+    setPending({ text, aboutId });
+  }
+
+  const onReply = useEffectEvent(() => {
+    if (!pending) return;
+    const item = items.find((a) => a.id === pending.aboutId) ?? null;
+    const { message, action } = answer(pending.text, { state, item });
+    setPending(null);
+    say(message);
+    if (!action) return;
+
+    void track("chat_command_applied", { command: action.type });
+    if (action.type === "decide") {
+      decide(items.filter((a) => action.ids.includes(a.id)), action.decision, action.when);
+    } else if (action.type === "undo") {
+      undo();
+    } else {
+      if (action.type === "addRule") void track("rule_saved");
+      if (action.type === "edit") {
+        for (const { id } of action.changes) void track("draft_edited", { id, via: "chat" });
+      }
+      perform(action);
+    }
+  });
+  useEffect(() => {
+    if (!pending) return;
+    const timer = setTimeout(() => onReply(), REPLY_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [pending]);
+
+  function answerSuggestion({ key, offer }: Suggestion, accepted: boolean) {
+    void track(accepted ? "suggestion_accepted" : "suggestion_dismissed", { key });
+    dispatch({ type: "answer", key, answer: accepted ? "accepted" : "dismissed" });
+    if (!accepted) return;
+    if (offer.type === "decide") {
+      decide(
+        items.filter((a) => offer.ids.includes(a.id) && !outcomes[a.id]),
+        offer.decision,
+        offer.when,
+      );
+    } else if (offer.type === "say") {
+      dispatch({ type: "select", id: offer.itemId });
+      send(offer.text, offer.itemId);
+    } else if (offer.type === "add") {
+      dispatch({ type: "add", approval: offer.approval, when: offer.when });
+      say({ text: "It’s in Later. You’ll see it Thursday at 9:00 am, and nothing goes out without you." });
+    } else {
+      void track("rule_saved");
+      dispatch({ type: "addRule", text: offer.text });
+      say(ruleSaved(state, offer.text));
+    }
+  }
+
+  function removeRule(text: string) {
+    void track("rule_removed");
+    dispatch({ type: "removeRule", text });
   }
 
   function openView(next: View) {
@@ -166,10 +260,12 @@ export function Queue() {
     const key = event.key.toLowerCase();
     if (key === "arrowdown" || key === "j") dispatch({ type: "move", by: 1 });
     else if (key === "arrowup" || key === "k") dispatch({ type: "move", by: -1 });
-    else if (key === "a" && decidable) decide([selected], "approved");
+    else if (key === "a" && decidable) press([selected], "approved");
     else if (key === "l" && canSchedule) setMenu("schedule");
     else if (key === "s" && canDefer) setMenu("snooze");
-    else if (key === "r" && canDefer) decide([selected], "rejected");
+    else if (key === "r" && canDefer) press([selected], "rejected");
+    else if (key === "x" && decidable) dispatch({ type: "check", id: selected.id });
+    else if (key === "c") document.getElementById("chat-input")?.focus();
     else if (key === "z" && last) undo();
     else if (VIEWS[Number(key) - 1]) openView(VIEWS[Number(key) - 1].id);
     else return;
@@ -185,11 +281,9 @@ export function Queue() {
   const toggleSchedule = useCallback((open: boolean) => setMenu(open ? "schedule" : null), []);
   const toggleSnooze = useCallback((open: boolean) => setMenu(open ? "snooze" : null), []);
 
-  const agendaWaiting = !outcomes[NEXT_CALL.approvalId];
-
   return (
-    <div className="lg:grid lg:h-[calc(100dvh-57px)] lg:grid-cols-[minmax(26rem,34rem)_minmax(0,1fr)]">
-      <div className="pb-2 lg:overflow-y-auto">
+    <div className="lg:grid lg:h-[calc(100dvh-57px)] lg:grid-cols-[clamp(22rem,32vw,32rem)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)_20rem] xl:grid-cols-[clamp(22rem,32vw,32rem)_minmax(0,1fr)_clamp(20rem,26vw,25rem)] xl:grid-rows-[minmax(0,1fr)]">
+      <div className="pb-2 lg:row-span-2 lg:overflow-y-auto xl:row-span-1">
         <h1 className="sr-only">Approvals</h1>
         <div className="sticky top-0 z-[1] flex h-11 items-stretch justify-between gap-4 border-b border-line bg-page pr-4 pl-5 text-sm">
           <nav aria-label="Approval lists" className="flex gap-5">
@@ -209,19 +303,7 @@ export function Queue() {
               </button>
             ))}
           </nav>
-          <p className="self-center text-muted">
-            {agendaWaiting ? (
-              <button
-                type="button"
-                onClick={() => select(NEXT_CALL.approvalId)}
-                className="font-medium text-accent underline decoration-accent/40 underline-offset-4 hover:decoration-accent"
-              >
-                Send the {NEXT_CALL.time} agenda first
-              </button>
-            ) : (
-              `Next call at ${NEXT_CALL.time}`
-            )}
-          </p>
+          <p className="self-center text-muted">Next call at {NEXT_CALL.time}</p>
         </div>
 
         {counts[view] === 0 && <p className="px-5 pt-4 text-sm text-pretty text-muted">{EMPTY[view]}</p>}
@@ -236,7 +318,7 @@ export function Queue() {
               {section.id === "routine" && section.items.length > 1 && (
                 <button
                   type="button"
-                  onClick={() => decide(section.items, "approved")}
+                  onClick={() => press(section.items, "approved")}
                   className="font-medium text-accent hover:underline hover:underline-offset-4"
                 >
                   Approve all {section.items.length}
@@ -249,8 +331,12 @@ export function Queue() {
                   <Row
                     approval={approval}
                     outcome={outcomes[approval.id]}
+                    guess={hasOpenGuess(state, approval)}
                     selected={approval.id === selectedId}
+                    checked={state.checked.includes(approval.id)}
+                    ticking={state.checked.length > 0}
                     onSelect={() => select(approval.id)}
+                    onCheck={view === "done" ? undefined : () => dispatch({ type: "check", id: approval.id })}
                   />
                 </li>
               ))}
@@ -265,9 +351,13 @@ export function Queue() {
             <Detail
               approval={selected}
               outcome={outcome}
+              guess={hasOpenGuess(state, selected)}
+              edit={state.edits[selected.id]}
+              requests={quickRequests(state, selected)}
               skipped={skippedFields[selected.id] ?? []}
+              onRequest={(text) => send(text, selected.id)}
               onReopen={() => reopen(selected.id)}
-              onToggleField={(field) => dispatch({ type: "toggleField", id: selected.id, field })}
+              onToggleField={(field) => perform({ type: "toggleField", id: selected.id, field })}
             />
           )}
           {!selected && view === "review" && (
@@ -275,14 +365,29 @@ export function Queue() {
           )}
         </div>
 
-        <div className="sticky bottom-0 flex min-h-16 flex-wrap items-center gap-x-6 gap-y-2 border-t lg:flex-nowrap border-line bg-surface px-6 py-3 sm:px-8">
+        <div className="sticky bottom-0 border-t border-line bg-surface">
+          {last && (
+            <div className="flex h-9 items-center justify-between gap-4 bg-page px-6 text-sm text-muted sm:px-8">
+              <p role="status" className="truncate">
+                {last.label}
+              </p>
+              <button
+                type="button"
+                aria-keyshortcuts="Z"
+                onClick={undo}
+                className="shrink-0 font-medium text-accent hover:underline hover:underline-offset-4"
+              >
+                Undo <kbd aria-hidden className="font-sans text-xs font-normal opacity-70 pointer-coarse:hidden">Z</kbd>
+              </button>
+            </div>
+          )}
           {decidable && (
-            <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 px-6 py-3 sm:px-8">
               <Action
                 primary
                 shortcut="A"
                 disabled={!canApprove(selected)}
-                onClick={() => decide([selected], "approved")}
+                onClick={() => press([selected], "approved")}
               >
                 {approveLabel(
                   selected,
@@ -298,7 +403,7 @@ export function Queue() {
                   dueInHours={selected.dueInHours}
                   open={menu === "schedule"}
                   onOpenChange={toggleSchedule}
-                  onPick={(when) => decide([selected], "scheduled", when)}
+                  onPick={(when) => press([selected], "scheduled", when)}
                 />
               )}
               {canDefer && (
@@ -310,27 +415,28 @@ export function Queue() {
                     dueInHours={selected.dueInHours}
                     open={menu === "snooze"}
                     onOpenChange={toggleSnooze}
-                    onPick={(when) => decide([selected], "snoozed", when)}
+                    onPick={(when) => press([selected], "snoozed", when)}
                   />
-                  <Action shortcut="R" onClick={() => decide([selected], "rejected")}>
+                  <Action shortcut="R" onClick={() => press([selected], "rejected")}>
                     Reject
                   </Action>
                 </>
               )}
             </div>
           )}
-          <div className="ml-auto flex min-w-0 items-center gap-3 text-sm text-muted">
-            <p role="status" className="truncate">
-              {last && lastAction(state, last.ids)}
-            </p>
-            {last && (
-              <Action shortcut="Z" onClick={undo}>
-                Undo
-              </Action>
-            )}
-          </div>
         </div>
       </section>
+
+      <Chat
+        state={state}
+        about={selected}
+        thinking={pending !== null}
+        onSend={(text) => send(text, state.checked.length > 0 ? null : selectedId)}
+        onOpen={select}
+        onAnswer={answerSuggestion}
+        onClearChecked={() => dispatch({ type: "clearChecked" })}
+        onRemoveRule={removeRule}
+      />
     </div>
   );
 }
@@ -347,13 +453,6 @@ function approveLabel(approval: Approval, skipped: number, scheduled: boolean) {
   const total = approval.fields.length;
   if (skipped > 0) return `Update ${total - skipped} of ${total} fields`;
   return total === 1 ? "Update field" : `Update ${total} fields`;
-}
-
-function lastAction({ items, outcomes }: QueueState, ids: readonly string[]) {
-  if (ids.length > 1) return `Approved ${ids.length} routine items`;
-  const approval = items.find((a) => a.id === ids[0]);
-  const outcome = outcomes[ids[0]];
-  return approval && outcome && `${describe(approval, outcome)}: ${approval.title}`;
 }
 
 function Finished({
