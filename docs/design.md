@@ -82,3 +82,14 @@ Also tracked: `autosend_enabled` (`category`), when a rep turns on auto-send for
   - Every event above
 - **Out:** real sending, auth, a real AI model, the manager's settings screen, the agent learning from edits, more than one rep.
 - **Riskiest assumption:** that "approved without edits" means "safe to auto-send". Reps rushing at 9:55 may approve without reading. The rubber-stamping guardrail is how we'd catch it.
+
+## Changelog
+
+Newest first. Each entry is one commit you can demo.
+
+| Step | What shipped | Events added | Known gaps |
+|---|---|---|---|
+| 3. Edit before approving | **E** edits the subject and email in place; **⌘↵** saves and sends; **Esc** cancels. Shortcuts pause while typing. Empty fields can't be saved. | `draft_approved` now sends `edited: true` only when the text changed | Edits aren't saved after a refresh |
+| 2. Decide | **A** approves, **R** + **1–4** rejects with a reason, **Z** undoes. Progress bar and "Queue cleared" message. | `draft_approved`, `draft_rejected`, `decision_undone`, `queue_cleared` | An undone decision still counts on the dashboard |
+| 1. Review queue | 40 drafts in 4 email types, grouped in a list. Each card shows the trigger, source and confidence. 7 drafts have a mistake the evidence reveals. | `draft_viewed` | – |
+| 0. Design pass | This document | – | – |
