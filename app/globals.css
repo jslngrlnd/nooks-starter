@@ -147,6 +147,11 @@
     margin-top: 1.75rem;
     font-weight: 600;
   }
+  .doc h4 {
+    margin-top: 1.5rem;
+    font-size: 0.9375rem;
+    font-weight: 600;
+  }
   .doc :is(p, ul, ol, pre, blockquote, figure, .doc-scroll) {
     margin-top: 0.875rem;
   }
