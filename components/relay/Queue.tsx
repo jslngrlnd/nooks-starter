@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useEffectEvent, useReducer, useRef, useState } from "react";
 import { answer, planDay, quickRequests, ruleSaved, suggestNext } from "@/lib/assistant";
+import { introduce, onTheTable, respond } from "@/lib/briefing";
 import { NEXT_CALL, type Approval } from "@/lib/data";
 import {
   hasOpenGuess,
@@ -20,12 +21,14 @@ import {
 import { SEND_TIMES, SNOOZE_TIMES } from "@/lib/time";
 import { track } from "@/lib/track";
 import { Action } from "./Action";
+import type { Via } from "./AskBox";
 import { Chat } from "./Chat";
 import { Detail } from "./Detail";
+import { Home } from "./Home";
 import { Row } from "./Row";
 import { TimeMenu } from "./TimeMenu";
 
-/** How long the list has to be on screen before it counts as seen. */
+/** How long the welcome has to be on screen before it counts as seen. */
 const VIEWED_AFTER_MS = 1000;
 /** How long a flag has to be on screen before it counts as read. */
 const FLAG_READ_AFTER_MS = 2000;
@@ -40,6 +43,14 @@ const VIEWS: { id: View; name: string }[] = [
   { id: "done", name: "Done" },
 ];
 
+type Pending = {
+  text: string;
+  aboutId: string | null;
+  via: Via;
+  /** The question Maya is answering, in the welcome conversation. */
+  asked: Suggestion | null;
+};
+
 /** Kept while the tab is open, so a visit to the dashboard doesn't lose progress. */
 let saved: QueueState | null = null;
 
@@ -50,13 +61,18 @@ export function Queue() {
   const [state, dispatch] = useReducer(queueReducer, null, start);
   const [menu, setMenu] = useState<"schedule" | "snooze" | null>(null);
   /** A message waiting for its reply. */
-  const [pending, setPending] = useState<{ text: string; aboutId: string | null } | null>(null);
+  const [pending, setPending] = useState<Pending | null>(null);
+  /** In the inbox, chat stays out of the way until Maya asks for it. */
+  const [chatOpen, setChatOpen] = useState(false);
   const readFlags = useRef(new Set<string>());
   const justPressed = useRef(false);
 
-  const { items, view, outcomes, skippedFields, last } = state;
+  const { items, place, view, outcomes, skippedFields, last } = state;
   const selected = selectedItem(state);
   const selectedId = selected?.id ?? null;
+  const inInbox = place === "inbox";
+  /** The approval in front of Maya, in the inbox or in the conversation. */
+  const inFront = inInbox ? selected : place === "talk" ? onTheTable(state) : null;
   const outcome = selected ? outcomes[selected.id] : undefined;
 
   useEffect(() => {
@@ -64,7 +80,7 @@ export function Queue() {
   }, [state]);
 
   const onViewed = useEffectEvent(() => {
-    void track("queue_viewed", { count: items.length });
+    void track("welcome_viewed", { count: items.filter((a) => !outcomes[a.id]).length });
     const opening = state.chat[0]?.suggestion;
     if (state.chat.length === 1 && opening) void track("suggestion_shown", { key: opening.key });
   });
@@ -73,7 +89,10 @@ export function Queue() {
     return () => clearTimeout(timer);
   }, []);
 
-  const flagToRead = selected && hasOpenGuess(state, selected) && viewOf(outcome) !== "done" ? selected.id : null;
+  const flagToRead =
+    inFront && !(pending && !inInbox) && hasOpenGuess(state, inFront) && viewOf(outcomes[inFront.id]) !== "done"
+      ? inFront.id
+      : null;
   useEffect(() => {
     if (!flagToRead) return;
     const timer = setTimeout(() => {
@@ -85,8 +104,8 @@ export function Queue() {
   }, [flagToRead]);
 
   useEffect(() => {
-    if (selectedId) document.getElementById(`row-${selectedId}`)?.scrollIntoView({ block: "nearest" });
-  }, [selectedId]);
+    if (inInbox && selectedId) document.getElementById(`row-${selectedId}`)?.scrollIntoView({ block: "nearest" });
+  }, [inInbox, selectedId]);
 
   function say(message: Omit<ChatMessage, "from">) {
     if (message.suggestion) void track("suggestion_shown", { key: message.suggestion.key });
@@ -96,7 +115,7 @@ export function Queue() {
   /** Makes a change, then offers a next step if there's a useful one. */
   function perform(action: QueueAction) {
     dispatch(action);
-    const next = suggestNext(state, queueReducer(state, action), action);
+    const next = suggestNext(queueReducer(state, action), action);
     if (next) say(next);
   }
 
@@ -108,12 +127,16 @@ export function Queue() {
     decide(targets, decision, when);
   }
 
-  function decide(targets: readonly Approval[], decision: Decision, when?: string) {
+  function decide(targets: readonly Approval[], decision: Decision, when?: string, via: Via = "click") {
     const open = targets.filter((a) => viewOf(outcomes[a.id]) !== "done");
     if (open.length === 0) return;
     if (decision === "approved" && open.some((a) => !canApprove(a))) return;
     setMenu(null);
+    trackDecision(open, decision, when, via);
+    perform({ type: "decide", ids: open.map((a) => a.id), decision, when });
+  }
 
+  function trackDecision(open: readonly Approval[], decision: Decision, when: string | undefined, via: Via) {
     for (const a of open) {
       const skipped = skippedFields[a.id] ?? [];
       if (a.kind === "crm" && decision === "approved") {
@@ -126,6 +149,8 @@ export function Queue() {
         intent: true,
         decision,
         when: when ?? null,
+        place: inInbox ? "inbox" : "welcome",
+        via,
         from: view,
         kind: a.kind,
         group: a.group,
@@ -138,8 +163,6 @@ export function Queue() {
 
     const before = items.filter((a) => a.group === "judgment" && !outcomes[a.id]);
     if (before.length > 0 && before.every((a) => open.includes(a))) void track("priority_cleared");
-
-    perform({ type: "decide", ids: open.map((a) => a.id), decision, when });
   }
 
   /** `reopened` is false when an undo puts the item back in Later, not in the queue. */
@@ -148,9 +171,13 @@ export function Queue() {
     void track("decision_undone", { id, group, reopened });
   }
 
+  function trackLastUndo() {
+    for (const id of last?.decidedIds ?? []) trackUndo(id, !last!.before.outcomes[id]);
+  }
+
   function undo() {
     if (!last) return;
-    for (const id of last.decidedIds) trackUndo(id, !last.before.outcomes[id]);
+    trackLastUndo();
     setMenu(null);
     dispatch({ type: "undo" });
   }
@@ -161,24 +188,74 @@ export function Queue() {
     dispatch({ type: "reopen", id });
   }
 
-  function send(text: string, aboutId: string | null) {
+  function send(text: string, aboutId: string | null, via: Via = "typed", asked: Suggestion | null = null) {
     if (pending) return;
-    void track("chat_message_sent", { about: aboutId });
+    if (inInbox) setChatOpen(true);
+    void track("chat_message_sent", { about: aboutId, place: inInbox ? "inbox" : "welcome", via });
     dispatch({ type: "say", message: { from: "maya", text, aboutId: aboutId ?? undefined } });
-    setPending({ text, aboutId });
+    setPending({ text, aboutId, via, asked });
+  }
+
+  /** A reply in the welcome conversation. The welcome page has its own offer to answer. */
+  function reply(text: string, via: Via, offer?: Suggestion) {
+    if (pending) return;
+    const latest = state.chat.findLast((m) => m.from === "relay")?.suggestion;
+    const open = place === "talk" && latest && !latest.answer ? latest : null;
+    const waiting = place === "welcome" ? (planDay(state).suggestion ?? null) : null;
+    send(text, inFront?.id ?? null, via, offer ?? open ?? waiting);
+    dispatch({ type: "go", place: "talk" });
+  }
+
+  /** Puts one approval in front of Maya, from a summary or a list. */
+  function talkAbout(id: string) {
+    const item = items.find((a) => a.id === id);
+    if (!item || pending) return;
+    say(introduce(state, item));
+    dispatch({ type: "go", place: "talk" });
+  }
+
+  function openInbox() {
+    void track("view_all_opened", { count: counts.review });
+    if (inFront) dispatch({ type: "select", id: inFront.id });
+    else dispatch({ type: "view", view: counts.review > 0 ? "review" : "done" });
+    dispatch({ type: "go", place: "inbox" });
+  }
+
+  /** The next turn of the welcome conversation. */
+  function converse({ text, aboutId, via, asked }: Pending) {
+    const item = items.find((a) => a.id === aboutId) ?? null;
+    const { message, action, answered } = respond(text, { state, item, asked });
+    if (answered) {
+      const { key } = answered.suggestion;
+      void track(answered.accepted ? "suggestion_accepted" : "suggestion_dismissed", { key });
+      dispatch({ type: "answer", key, answer: answered.accepted ? "accepted" : "dismissed" });
+    }
+    if (action) {
+      void track("chat_command_applied", { command: action.type });
+      if (action.type === "decide") {
+        trackDecision(items.filter((a) => action.ids.includes(a.id)), action.decision, action.when, via);
+      } else if (action.type === "undo") trackLastUndo();
+      else if (action.type === "addRule") void track("rule_saved");
+      else if (action.type === "edit") {
+        for (const { id } of action.changes) void track("draft_edited", { id, via });
+      }
+      dispatch(action);
+    }
+    say(message);
   }
 
   const onReply = useEffectEvent(() => {
     if (!pending) return;
+    setPending(null);
+    if (!inInbox) return converse(pending);
     const item = items.find((a) => a.id === pending.aboutId) ?? null;
     const { message, action } = answer(pending.text, { state, item });
-    setPending(null);
     say(message);
     if (!action) return;
 
     void track("chat_command_applied", { command: action.type });
     if (action.type === "decide") {
-      decide(items.filter((a) => action.ids.includes(a.id)), action.decision, action.when);
+      decide(items.filter((a) => action.ids.includes(a.id)), action.decision, action.when, pending.via);
     } else if (action.type === "undo") {
       undo();
     } else {
@@ -218,6 +295,18 @@ export function Queue() {
     }
   }
 
+  function openChat() {
+    if (!showChat) void track("chat_opened");
+    setChatOpen(true);
+    // The chat has to be on the page before it can take focus.
+    requestAnimationFrame(() => document.getElementById("chat-input")?.focus());
+  }
+
+  function closeChat() {
+    setChatOpen(false);
+    dispatch({ type: "clearChecked" });
+  }
+
   function removeRule(text: string) {
     void track("rule_removed");
     dispatch({ type: "removeRule", text });
@@ -239,6 +328,11 @@ export function Queue() {
     return a.kind !== "crm" || (skippedFields[a.id]?.length ?? 0) < a.fields.length;
   }
 
+  /** Ticked rows are there to be talked about, so ticking opens the chat too. */
+  const showChat = chatOpen || state.checked.length > 0;
+  const lastMessage = state.chat.at(-1);
+  const hasSuggestion = state.chat.length > 1 && lastMessage?.suggestion && !lastMessage.suggestion.answer;
+
   const counts: Record<View, number> = { review: 0, later: 0, done: 0 };
   for (const a of items) counts[viewOf(outcomes[a.id])]++;
 
@@ -257,6 +351,12 @@ export function Queue() {
       return;
     }
 
+    if (!inInbox) {
+      // Typing anywhere starts a reply. Shortcuts that decide only work in the inbox.
+      if (event.key.length === 1 && event.key !== " ") document.getElementById("ask")?.focus();
+      return;
+    }
+
     const key = event.key.toLowerCase();
     if (key === "arrowdown" || key === "j") dispatch({ type: "move", by: 1 });
     else if (key === "arrowup" || key === "k") dispatch({ type: "move", by: -1 });
@@ -265,7 +365,7 @@ export function Queue() {
     else if (key === "s" && canDefer) setMenu("snooze");
     else if (key === "r" && canDefer) press([selected], "rejected");
     else if (key === "x" && decidable) dispatch({ type: "check", id: selected.id });
-    else if (key === "c") document.getElementById("chat-input")?.focus();
+    else if (key === "c") openChat();
     else if (key === "z" && last) undo();
     else if (VIEWS[Number(key) - 1]) openView(VIEWS[Number(key) - 1].id);
     else return;
@@ -281,163 +381,212 @@ export function Queue() {
   const toggleSchedule = useCallback((open: boolean) => setMenu(open ? "schedule" : null), []);
   const toggleSnooze = useCallback((open: boolean) => setMenu(open ? "snooze" : null), []);
 
+  if (!inInbox) {
+    return (
+      <Home
+        state={state}
+        item={inFront}
+        thinking={pending !== null}
+        requests={inFront ? quickRequests(state, inFront) : []}
+        onReply={reply}
+        onOpen={talkAbout}
+        onViewAll={openInbox}
+        onToggleField={(id, field) => dispatch({ type: "toggleField", id, field })}
+        onSummary={() => dispatch({ type: "go", place: "welcome" })}
+      />
+    );
+  }
+
   return (
-    <div className="lg:grid lg:h-[calc(100dvh-57px)] lg:grid-cols-[clamp(22rem,32vw,32rem)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)_20rem] xl:grid-cols-[clamp(22rem,32vw,32rem)_minmax(0,1fr)_clamp(20rem,26vw,25rem)] xl:grid-rows-[minmax(0,1fr)]">
-      <div className="pb-2 lg:row-span-2 lg:overflow-y-auto xl:row-span-1">
-        <h1 className="sr-only">Approvals</h1>
-        <div className="sticky top-0 z-[1] flex h-11 items-stretch justify-between gap-4 border-b border-line bg-page pr-4 pl-5 text-sm">
-          <nav aria-label="Approval lists" className="flex gap-5">
-            {VIEWS.map(({ id, name }) => (
-              <button
-                key={id}
-                type="button"
-                aria-current={view === id ? "true" : undefined}
-                onClick={() => openView(id)}
-                className={`-mb-px border-b-2 -outline-offset-2 ${
-                  view === id
-                    ? "border-ink font-semibold"
-                    : "border-transparent text-muted hover:text-ink"
-                }`}
-              >
-                {name} <span className="font-normal text-muted tabular-nums">{counts[id]}</span>
-              </button>
-            ))}
-          </nav>
-          <p className="self-center text-muted">Next call at {NEXT_CALL.time}</p>
+    <>
+      <div className="flex h-12 items-center justify-between border-y border-line bg-surface px-5 text-sm font-medium">
+        <button
+          type="button"
+          onClick={() => {
+            dispatch({ type: "clearChecked" });
+            dispatch({ type: "go", place: "welcome" });
+          }}
+          className="text-accent hover:underline hover:underline-offset-4"
+        >
+          Back to today
+        </button>
+        <button
+          type="button"
+          aria-expanded={showChat}
+          aria-keyshortcuts="C"
+          onClick={() => (showChat ? closeChat() : openChat())}
+          className={`min-h-8 rounded-full px-3.5 ${
+            showChat ? "text-muted hover:text-ink" : "bg-accent-soft text-accent hover:bg-accent hover:text-surface"
+          }`}
+        >
+          {showChat ? "Close chat" : hasSuggestion ? "Relay has a suggestion" : "Ask Relay"}
+        </button>
+      </div>
+      <div
+        className={`lg:grid lg:h-[calc(100dvh-105px)] lg:grid-cols-[clamp(22rem,32vw,32rem)_minmax(0,1fr)] ${
+          showChat
+            ? "lg:grid-rows-[minmax(0,1fr)_20rem] xl:grid-cols-[clamp(22rem,32vw,32rem)_minmax(0,1fr)_clamp(20rem,26vw,25rem)] xl:grid-rows-[minmax(0,1fr)]"
+            : "lg:grid-rows-[minmax(0,1fr)]"
+        }`}
+      >
+        <div className={`pb-2 lg:overflow-y-auto ${showChat ? "lg:row-span-2 xl:row-span-1" : ""}`}>
+          <h1 className="sr-only">Approvals</h1>
+          <div className="sticky top-0 z-[1] flex h-11 items-stretch justify-between gap-4 border-b border-line bg-page pr-4 pl-5 text-sm">
+            <nav aria-label="Approval lists" className="flex gap-5">
+              {VIEWS.map(({ id, name }) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-current={view === id ? "true" : undefined}
+                  onClick={() => openView(id)}
+                  className={`-mb-px border-b-2 -outline-offset-2 ${
+                    view === id
+                      ? "border-ink font-semibold"
+                      : "border-transparent text-muted hover:text-ink"
+                  }`}
+                >
+                  {name} <span className="font-normal text-muted tabular-nums">{counts[id]}</span>
+                </button>
+              ))}
+            </nav>
+            <p className="self-center text-muted">Next call at {NEXT_CALL.time}</p>
+          </div>
+
+          {counts[view] === 0 && <p className="px-5 pt-4 text-sm text-pretty text-muted">{EMPTY[view]}</p>}
+
+          {sections(state).map((section) => (
+            <section key={section.id} aria-labelledby={`section-${section.id}`}>
+              <div className="flex h-9 items-end justify-between gap-4 pr-4 pb-1 pl-5 text-sm">
+                <h2 id={`section-${section.id}`} className="font-semibold">
+                  {section.name}{" "}
+                  <span className="font-normal text-muted tabular-nums">{section.items.length}</span>
+                </h2>
+                {section.id === "routine" && section.items.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => press(section.items, "approved")}
+                    className="font-medium text-accent hover:underline hover:underline-offset-4"
+                  >
+                    Approve all {section.items.length}
+                  </button>
+                )}
+              </div>
+              <ol>
+                {section.items.map((approval) => (
+                  <li key={approval.id}>
+                    <Row
+                      approval={approval}
+                      outcome={outcomes[approval.id]}
+                      guess={hasOpenGuess(state, approval)}
+                      selected={approval.id === selectedId}
+                      checked={state.checked.includes(approval.id)}
+                      ticking={state.checked.length > 0}
+                      onSelect={() => select(approval.id)}
+                      onCheck={view === "done" ? undefined : () => dispatch({ type: "check", id: approval.id })}
+                    />
+                  </li>
+                ))}
+              </ol>
+            </section>
+          ))}
         </div>
 
-        {counts[view] === 0 && <p className="px-5 pt-4 text-sm text-pretty text-muted">{EMPTY[view]}</p>}
+        <section aria-label="Open approval" className="flex min-h-0 flex-col bg-surface lg:border-l lg:border-line">
+          <div key={selectedId} className="min-h-0 flex-1 lg:overflow-y-auto">
+            {selected && (
+              <Detail
+                approval={selected}
+                outcome={outcome}
+                guess={hasOpenGuess(state, selected)}
+                edit={state.edits[selected.id]}
+                requests={quickRequests(state, selected)}
+                skipped={skippedFields[selected.id] ?? []}
+                onRequest={(text) => send(text, selected.id)}
+                onReopen={() => reopen(selected.id)}
+                onToggleField={(field) => perform({ type: "toggleField", id: selected.id, field })}
+              />
+            )}
+            {!selected && view === "review" && (
+              <Finished later={counts.later} done={counts.done} onOpen={openView} />
+            )}
+          </div>
 
-        {sections(state).map((section) => (
-          <section key={section.id} aria-labelledby={`section-${section.id}`}>
-            <div className="flex h-9 items-end justify-between gap-4 pr-4 pb-1 pl-5 text-sm">
-              <h2 id={`section-${section.id}`} className="font-semibold">
-                {section.name}{" "}
-                <span className="font-normal text-muted tabular-nums">{section.items.length}</span>
-              </h2>
-              {section.id === "routine" && section.items.length > 1 && (
+          <div className="sticky bottom-0 border-t border-line bg-surface">
+            {last && (
+              <div className="flex h-9 items-center justify-between gap-4 bg-page px-6 text-sm text-muted sm:px-8">
+                <p role="status" className="truncate">
+                  {last.label}
+                </p>
                 <button
                   type="button"
-                  onClick={() => press(section.items, "approved")}
-                  className="font-medium text-accent hover:underline hover:underline-offset-4"
+                  aria-keyshortcuts="Z"
+                  onClick={undo}
+                  className="shrink-0 font-medium text-accent hover:underline hover:underline-offset-4"
                 >
-                  Approve all {section.items.length}
+                  Undo <kbd aria-hidden className="font-sans text-xs font-normal opacity-70 pointer-coarse:hidden">Z</kbd>
                 </button>
-              )}
-            </div>
-            <ol>
-              {section.items.map((approval) => (
-                <li key={approval.id}>
-                  <Row
-                    approval={approval}
-                    outcome={outcomes[approval.id]}
-                    guess={hasOpenGuess(state, approval)}
-                    selected={approval.id === selectedId}
-                    checked={state.checked.includes(approval.id)}
-                    ticking={state.checked.length > 0}
-                    onSelect={() => select(approval.id)}
-                    onCheck={view === "done" ? undefined : () => dispatch({ type: "check", id: approval.id })}
-                  />
-                </li>
-              ))}
-            </ol>
-          </section>
-        ))}
-      </div>
-
-      <section aria-label="Open approval" className="flex min-h-0 flex-col bg-surface lg:border-l lg:border-line">
-        <div key={selectedId} className="min-h-0 flex-1 lg:overflow-y-auto">
-          {selected && (
-            <Detail
-              approval={selected}
-              outcome={outcome}
-              guess={hasOpenGuess(state, selected)}
-              edit={state.edits[selected.id]}
-              requests={quickRequests(state, selected)}
-              skipped={skippedFields[selected.id] ?? []}
-              onRequest={(text) => send(text, selected.id)}
-              onReopen={() => reopen(selected.id)}
-              onToggleField={(field) => perform({ type: "toggleField", id: selected.id, field })}
-            />
-          )}
-          {!selected && view === "review" && (
-            <Finished later={counts.later} done={counts.done} onOpen={openView} />
-          )}
-        </div>
-
-        <div className="sticky bottom-0 border-t border-line bg-surface">
-          {last && (
-            <div className="flex h-9 items-center justify-between gap-4 bg-page px-6 text-sm text-muted sm:px-8">
-              <p role="status" className="truncate">
-                {last.label}
-              </p>
-              <button
-                type="button"
-                aria-keyshortcuts="Z"
-                onClick={undo}
-                className="shrink-0 font-medium text-accent hover:underline hover:underline-offset-4"
-              >
-                Undo <kbd aria-hidden className="font-sans text-xs font-normal opacity-70 pointer-coarse:hidden">Z</kbd>
-              </button>
-            </div>
-          )}
-          {decidable && (
-            <div className="flex flex-wrap items-center gap-2 px-6 py-3 sm:px-8">
-              <Action
-                primary
-                shortcut="A"
-                disabled={!canApprove(selected)}
-                onClick={() => press([selected], "approved")}
-              >
-                {approveLabel(
-                  selected,
-                  skippedFields[selected.id]?.length ?? 0,
-                  outcome?.decision === "scheduled",
-                )}
-              </Action>
-              {canSchedule && (
-                <TimeMenu
-                  label={outcome?.decision === "scheduled" ? "Change time" : "Send later"}
-                  shortcut="L"
-                  times={SEND_TIMES}
-                  dueInHours={selected.dueInHours}
-                  open={menu === "schedule"}
-                  onOpenChange={toggleSchedule}
-                  onPick={(when) => press([selected], "scheduled", when)}
-                />
-              )}
-              {canDefer && (
-                <>
+              </div>
+            )}
+            {decidable && (
+              <div className="flex flex-wrap items-center gap-2 px-6 py-3 sm:px-8">
+                <Action
+                  primary
+                  shortcut="A"
+                  disabled={!canApprove(selected)}
+                  onClick={() => press([selected], "approved")}
+                >
+                  {approveLabel(
+                    selected,
+                    skippedFields[selected.id]?.length ?? 0,
+                    outcome?.decision === "scheduled",
+                  )}
+                </Action>
+                {canSchedule && (
                   <TimeMenu
-                    label="Snooze"
-                    shortcut="S"
-                    times={SNOOZE_TIMES}
+                    label={outcome?.decision === "scheduled" ? "Change time" : "Send later"}
+                    shortcut="L"
+                    times={SEND_TIMES}
                     dueInHours={selected.dueInHours}
-                    open={menu === "snooze"}
-                    onOpenChange={toggleSnooze}
-                    onPick={(when) => press([selected], "snoozed", when)}
+                    open={menu === "schedule"}
+                    onOpenChange={toggleSchedule}
+                    onPick={(when) => press([selected], "scheduled", when)}
                   />
-                  <Action shortcut="R" onClick={() => press([selected], "rejected")}>
-                    Reject
-                  </Action>
-                </>
-              )}
-            </div>
-          )}
-        </div>
-      </section>
+                )}
+                {canDefer && (
+                  <>
+                    <TimeMenu
+                      label="Snooze"
+                      shortcut="S"
+                      times={SNOOZE_TIMES}
+                      dueInHours={selected.dueInHours}
+                      open={menu === "snooze"}
+                      onOpenChange={toggleSnooze}
+                      onPick={(when) => press([selected], "snoozed", when)}
+                    />
+                    <Action shortcut="R" onClick={() => press([selected], "rejected")}>
+                      Reject
+                    </Action>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        </section>
 
-      <Chat
-        state={state}
-        about={selected}
-        thinking={pending !== null}
-        onSend={(text) => send(text, state.checked.length > 0 ? null : selectedId)}
-        onOpen={select}
-        onAnswer={answerSuggestion}
-        onClearChecked={() => dispatch({ type: "clearChecked" })}
-        onRemoveRule={removeRule}
-      />
-    </div>
+        {showChat && (
+          <Chat
+            state={state}
+            about={selected}
+            thinking={pending !== null}
+            onSend={(text) => send(text, state.checked.length > 0 ? null : selectedId)}
+            onOpen={select}
+            onAnswer={answerSuggestion}
+            onClearChecked={() => dispatch({ type: "clearChecked" })}
+            onRemoveRule={removeRule}
+          />
+        )}
+      </div>
+    </>
   );
 }
 

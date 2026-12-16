@@ -60,7 +60,7 @@ export function generateSeedEvents(now: number): StoredEvent[] {
 
     if (random() < 0.94) {
       elapsed += between(400, 1800);
-      add("queue_viewed", { count: QUEUE.length });
+      add("welcome_viewed", { count: QUEUE.length });
       if (random() < 0.87) reviewQueue();
     }
 
@@ -68,6 +68,16 @@ export function generateSeedEvents(now: number): StoredEvent[] {
       // Some breaks end early, so the rep stops partway down the list.
       const stopAfter = random() < 0.72 ? Math.round(between(5, 20)) : Math.round(between(1, 5));
       elapsed += skewed(9_000);
+      // Most reps answer from the welcome. The rest open the full list.
+      const place = random() < 0.68 ? "welcome" : "inbox";
+      const voice = place === "welcome" && random() < 0.3;
+      if (place === "inbox") add("view_all_opened", { count: QUEUE.length });
+      if (voice) {
+        add("voice_started", {});
+        if (random() < 0.12) add("voice_failed", { reason: "blocked" });
+        else add("voice_finished", {});
+      }
+      const howDecided = () => (voice && random() < 0.8 ? "voice" : place === "welcome" && random() < 0.35 ? "typed" : "click");
       for (const [i, item] of QUEUE.slice(0, stopAfter).entries()) {
         const id = `approval-${i + 1}`;
         const flagChecked = item.flagged && random() < 0.93;
@@ -95,6 +105,8 @@ export function generateSeedEvents(now: number): StoredEvent[] {
           id,
           intent: true,
           decision,
+          place,
+          via: howDecided(),
           group: item.group,
           flagged: item.flagged,
           flagChecked,
@@ -124,7 +136,7 @@ export function generateSeedEvents(now: number): StoredEvent[] {
         if (answer < 0.58) add("suggestion_accepted", {});
         else if (answer < 0.8) add("suggestion_dismissed", {});
       }
-      if (random() < 0.4) {
+      if (place === "inbox" && random() < 0.7) {
         elapsed += skewed(6_000);
         add("view_opened", { view: random() < 0.7 ? "later" : "done" });
       }

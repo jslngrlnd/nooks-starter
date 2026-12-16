@@ -87,7 +87,7 @@ const FIXES: Record<string, Fix[]> = {
   "northwind-agenda": [
     {
       label: "Leave Lena out",
-      says: /lena/,
+      says: /lena|leave (her|him|them) out/,
       reply: "Done. It now only mentions Sam.",
       swap: ["you and Lena", "you"],
     },
@@ -147,12 +147,21 @@ export function quickRequests(state: QueueState, a: Approval): string[] {
 
 /* ---------- Planning the day ---------- */
 
+/** What's left to review, by when it matters. */
+export function dayOf(state: QueueState) {
+  const open = inReview(state);
+  return {
+    now: open.filter((a) => a.dueInHours < 0.5),
+    today: open
+      .filter((a) => a.dueInHours >= 0.5 && a.dueInHours < 8)
+      .sort((a, b) => a.dueInHours - b.dueInHours),
+    wait: open.filter((a) => a.dueInHours >= 8),
+  };
+}
+
 export function planDay(state: QueueState): Omit<ChatMessage, "from"> {
   const open = inReview(state);
-  const now = open.filter((a) => a.dueInHours < 0.5);
-  const today = open.filter((a) => a.dueInHours >= 0.5 && a.dueInHours < 8);
-  const wait = open.filter((a) => a.dueInHours >= 8);
-  today.sort((a, b) => a.dueInHours - b.dueInHours);
+  const { now, today, wait } = dayOf(state);
 
   if (open.length === 0) return { text: "Everything is decided. You’re clear until your next call." };
   if (now.length + today.length === 0) {
@@ -176,9 +185,9 @@ export function planDay(state: QueueState): Omit<ChatMessage, "from"> {
   };
 }
 
-const waitSuggestion = (wait: readonly Approval[]): Suggestion => ({
+export const waitSuggestion = (wait: readonly Approval[]): Suggestion => ({
   key: `wait-${wait.length}`,
-  accept: "Snooze the rest",
+  accept: wait.length === 1 ? "Snooze it until tomorrow" : `Snooze those ${wait.length} until tomorrow`,
   decline: "Keep them here",
   offer: { type: "decide", ids: wait.map((a) => a.id), decision: "snoozed", when: "2026-12-16T08:30" },
 });
@@ -186,7 +195,6 @@ const waitSuggestion = (wait: readonly Approval[]): Suggestion => ({
 /* ---------- Suggestions based on what Maya just did ---------- */
 
 export function suggestNext(
-  before: QueueState,
   after: QueueState,
   action: QueueAction,
 ): Omit<ChatMessage, "from"> | null {
@@ -195,9 +203,10 @@ export function suggestNext(
   // Predictive: she has corrected the same kind of mistake twice.
   const corrected = (state: QueueState) =>
     state.items.filter((a) => a.flag && !hasOpenGuess(state, a)).length;
-  if (corrected(after) >= 2 && corrected(after) > corrected(before) && !made("stop-guessing")) {
+  if (corrected(after) >= 2 && !made("stop-guessing")) {
     return {
-      text: "You’ve now corrected two of my guesses. Should I ask you first when I’m missing a date, a price or a name?",
+      text: "You’ve now corrected two of my guesses.",
+      ask: "Should I ask you first when I’m missing a date, a price or a name?",
       suggestion: {
         key: "stop-guessing",
         accept: "Yes, ask me first",
@@ -213,7 +222,8 @@ export function suggestNext(
   const pricing = after.items.find((a) => a.id === "acme-pricing")!;
   if (sent && action.ids.includes(pricing.id) && !made("acme-nudge")) {
     return {
-      text: "Dana usually replies within a day. If she hasn’t by Thursday, should I have a nudge ready for you to approve?",
+      text: "Dana usually replies within a day.",
+      ask: "Should I have a nudge ready for Thursday, in case there’s no reply?",
       suggestion: {
         key: "acme-nudge",
         accept: "Yes, have it ready",
@@ -241,6 +251,7 @@ export function suggestNext(
     if (approved.length >= 2 && left.length > 0) {
       return {
         text: `You approved ${approved.length} routine updates without changes. ${left.length === 1 ? "One more is" : `${left.length} more are`} like them.`,
+        ask: `Should I approve ${left.length === 1 ? "it" : "them"} too?`,
         lists: [{ ids: left.map((a) => a.id) }],
         suggestion: {
           key: "routine",
@@ -260,7 +271,8 @@ export function suggestNext(
     const left = sameDeal.filter((a) => !after.outcomes[a.id]);
     if (snoozed.length >= 2 && left.length > 0 && !made(key)) {
       return {
-        text: `You’ve snoozed two ${item.deal.company} items. Should the rest wait until ${formatWhen(action.when!)} too?`,
+        text: `You’ve snoozed two ${item.deal.company} items.`,
+        ask: `Should the rest wait until ${formatWhen(action.when!)} too?`,
         lists: [{ ids: left.map((a) => a.id) }],
         suggestion: {
           key,
@@ -281,7 +293,8 @@ export function ruleSaved(state: QueueState, rule: string): Omit<ChatMessage, "f
   const offered = Number(draftOf(pricing)!.match(PRICE)?.[1]);
   if (limit && offered > limit && isOpen(state, pricing)) {
     return {
-      text: `Got it, I’ll remember that. Dana’s draft offers ${offered}%, which breaks this rule. Should I bring it down to ${limit}%?`,
+      text: `Got it, I’ll remember that. Dana’s draft offers ${offered}%, which breaks this rule.`,
+      ask: `Should I bring it down to ${limit}%?`,
       suggestion: {
         key: `limit-${limit}`,
         accept: `Change it to ${limit}%`,
@@ -299,7 +312,7 @@ export function ruleSaved(state: QueueState, rule: string): Omit<ChatMessage, "f
       };
     }
   }
-  return { text: "Got it, I’ll remember that. You can see or remove it under Learned." };
+  return { text: "Got it, I’ll remember that." };
 }
 
 /* ---------- Understanding a message ---------- */
@@ -354,9 +367,12 @@ const say = (text: string, action?: QueueAction, lists?: ChatMessage["lists"]): 
   action,
 });
 
+const FILLER = /^(?:(?:um+|uh+|so|ok|okay|hey|relay|yes|yeah|no|actually|please|just|can you|could you|let's)\b[\s,.]*)+/i;
+
 export function answer(text: string, context: Context): Reply {
   const { state, item } = context;
-  const raw = text.trim();
+  // Speech comes with false starts, such as "um, okay, can you send it".
+  const raw = text.trim().replace(FILLER, "") || text.trim();
   const lower = raw.toLowerCase().replace(/’/g, "'");
 
   if (/^(always|never|from now on|remember|going forward)\b/.test(lower)) {
@@ -369,6 +385,18 @@ export function answer(text: string, context: Context): Reply {
       ? say(`Undone. (${state.last.label})`, { type: "undo" })
       : say("There’s nothing to undo.");
   }
+  if (/what did .+ (say|write|ask)|last (message|email)|show.*(thread|history)/.test(lower)) {
+    const latest = item && item.kind !== "crm" ? item.thread.findLast((m) => m.from !== "Maya") : null;
+    return latest
+      ? say(`${latest.from.split(" ")[0]} wrote: “${latest.text}” That was ${latest.when.toLowerCase().replace(/^(mon|tues|wednes|thurs|fri|satur|sun)/, (d) => d.charAt(0).toUpperCase() + d.slice(1))}.`)
+      : say("There are no earlier messages on this one.");
+  }
+  if (/^(skip|next|move on)\b/.test(lower)) return say("Moved on. It’s still in review.", { type: "move", by: 1 });
+  if (/^(why|explain|how do you know|where did)\b/.test(lower)) {
+    if (!item) return say("Open an approval and ask me again, so I know which one you mean.");
+    const guess = item.flag && hasOpenGuess(state, item) ? ` ${item.flag.label}. ${item.flag.detail}` : "";
+    return say(`${item.whyNow} ${item.whyHere}, so I put it under “${GROUP_NAMES[item.group]}”.${guess}`);
+  }
   if (/\bplan\b|my day|what.*(first|next|now)|where.*start|priorit/.test(lower)) {
     return { message: planDay(state) };
   }
@@ -376,11 +404,6 @@ export function answer(text: string, context: Context): Reply {
   const edited = item && isOpen(state, item) ? editItem(raw, lower, item, state) : null;
   if (edited) return edited;
 
-  if (/^why\b|explain|how do you know|where did/.test(lower)) {
-    if (!item) return say("Open an approval and ask me again, so I know which one you mean.");
-    const guess = item.flag && hasOpenGuess(state, item) ? ` ${item.flag.label}. ${item.flag.detail}` : "";
-    return say(`${item.whyNow} ${item.whyHere}, so I put it under “${GROUP_NAMES[item.group]}”.${guess}`);
-  }
   if (/(add|draft|write|create|prepare).*(follow.?up|nudge|email)/.test(lower)) {
     const deal = findDeal(lower) ?? item?.deal;
     if (!deal) return say("Which deal is it for? Try “add a follow-up for Acme”.");
@@ -391,7 +414,7 @@ export function answer(text: string, context: Context): Reply {
     );
   }
 
-  const decision: Decision | null = /\b(remove|reject|delete|drop|skip)\b/.test(lower)
+  const decision: Decision | null = /\b(remove|reject|delete|drop)\b/.test(lower)
     ? "rejected"
     : /\b(snooze|later|postpone|push|hold)\b/.test(lower) && !/send .*later/.test(lower)
       ? "snoozed"

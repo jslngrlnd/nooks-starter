@@ -1,6 +1,13 @@
 import { missesDeadline } from "@/lib/time";
 import { canReopen, describe, type Outcome } from "@/lib/queue";
-import { formatValue, type Approval, type CrmApproval, type Message } from "@/lib/data";
+import {
+  formatValue,
+  type Approval,
+  type CrmApproval,
+  type EmailApproval,
+  type Message,
+  type SlackApproval,
+} from "@/lib/data";
 
 /** Everything Maya needs to decide on one approval. */
 export function Detail({
@@ -93,23 +100,7 @@ export function Detail({
           />
         ) : (
           <>
-            <dl className="space-y-1 text-sm">
-              {approval.kind === "email" ? (
-                <>
-                  <Line label="To">{approval.to}</Line>
-                  <Line label="Subject">{approval.subject}</Line>
-                </>
-              ) : (
-                <Line label="Post to">{approval.channel}</Line>
-              )}
-            </dl>
-            <div className="mt-4 leading-relaxed whitespace-pre-wrap">
-              <Marked
-                text={approval.kind === "email" ? approval.body : approval.message}
-                guess={flag?.quote}
-                edit={edit}
-              />
-            </div>
+            <Draft approval={approval} edit={edit} />
             {edit === "" && <p className="mt-4 text-sm text-muted">Rewritten in chat</p>}
           </>
         )}
@@ -117,6 +108,31 @@ export function Detail({
 
       {approval.kind !== "crm" && approval.thread.length > 0 && <Thread messages={approval.thread} />}
     </article>
+  );
+}
+
+/** The message as it would go out. */
+export function Draft({ approval, edit }: { approval: EmailApproval | SlackApproval; edit?: string }) {
+  return (
+    <>
+      <dl className="space-y-1 text-sm">
+        {approval.kind === "email" ? (
+          <>
+            <Line label="To">{approval.to}</Line>
+            <Line label="Subject">{approval.subject}</Line>
+          </>
+        ) : (
+          <Line label="Post to">{approval.channel}</Line>
+        )}
+      </dl>
+      <div className="mt-4 leading-relaxed whitespace-pre-wrap">
+        <Marked
+          text={approval.kind === "email" ? approval.body : approval.message}
+          guess={approval.flag?.quote}
+          edit={edit}
+        />
+      </div>
+    </>
   );
 }
 
@@ -131,7 +147,7 @@ function Line({ label, children }: { label: string; children: React.ReactNode })
   );
 }
 
-function Fields({
+export function Fields({
   approval,
   locked,
   edit,
@@ -179,7 +195,7 @@ function Fields({
   );
 }
 
-function Thread({ messages }: { messages: Message[] }) {
+export function Thread({ messages }: { messages: Message[] }) {
   return (
     <section className="mt-8 border-t border-line pt-5">
       <h3 className="text-sm text-muted">Earlier messages</h3>

@@ -40,7 +40,7 @@ function approved(events: StoredEvent[]) {
 /** Funnel steps, in order. These are event names passed to track(). */
 export const FUNNEL: readonly string[] = [
   "page_view",
-  "queue_viewed",
+  "welcome_viewed",
   "approval_decided",
   "priority_cleared",
 ];
@@ -56,7 +56,7 @@ export const NORTH_STAR: {
   description:
     "Sessions where every “Needs your judgment” approval was decided within 10 minutes.",
   compute: (events) => {
-    const viewed = new Set(events.filter((e) => e.name === "queue_viewed").map((e) => e.sessionId));
+    const viewed = new Set(events.filter((e) => e.name === "welcome_viewed").map((e) => e.sessionId));
     if (viewed.size === 0) return null;
     const cleared = new Set<string>();
     for (const e of events) {
@@ -120,6 +120,31 @@ export const INPUT_METRICS: Metric[] = [
  * `share` is the bar length from 0 to 1.
  */
 export const BREAKDOWNS: Breakdown[] = [
+  {
+    title: "Where Maya decides",
+    description: "The welcome earns its place if most decisions happen there, without opening the full list.",
+    columns: ["How", "Decisions", "Of all decisions"],
+    rows: (events) => {
+      const all = events.filter((e) => e.name === "approval_decided");
+      const row = (key: string, label: string, match: (e: StoredEvent) => boolean) => {
+        const count = all.filter(match).length;
+        return {
+          key,
+          label,
+          share: all.length === 0 ? 0 : count / all.length,
+          value: String(count),
+          extra: ratio(count, all.length),
+        };
+      };
+      const welcome = (e: StoredEvent) => e.props.place === "welcome";
+      return [
+        row("voice", "Welcome, by voice", (e) => welcome(e) && e.props.via === "voice"),
+        row("typed", "Welcome, by typing", (e) => welcome(e) && e.props.via === "typed"),
+        row("click", "Welcome, by clicking", (e) => welcome(e) && e.props.via !== "voice" && e.props.via !== "typed"),
+        row("inbox", "Full list", (e) => !welcome(e)),
+      ];
+    },
+  },
   {
     title: "Relay’s suggestions",
     description: "How many Maya accepted. If most are dismissed, Relay is adding noise.",

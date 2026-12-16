@@ -136,7 +136,7 @@ function Message({
     <div className="space-y-3">
       <p className="leading-relaxed text-pretty">
         <span className="sr-only">Relay: </span>
-        {message.text}
+        {[message.text, message.ask].filter(Boolean).join(" ")}
       </p>
       {message.lists?.map((list, i) => (
         <div key={i}>

@@ -38,7 +38,16 @@ export type ChatMessage = {
   /** Approvals to link to, under optional headings. */
   lists?: { name?: string; ids: readonly string[] }[];
   suggestion?: Suggestion;
+  /** The approval Relay put in front of Maya, in the welcome conversation. */
+  itemId?: string;
+  /** Relay's question, shown next to the replies. */
+  ask?: string;
+  /** Relay asked whether to send that approval, so "yes" approves it. */
+  ready?: boolean;
 };
+
+/** The welcome page, the conversation that starts from it, or the full inbox. */
+export type Place = "welcome" | "talk" | "inbox";
 
 export type Change = {
   id: string;
@@ -53,6 +62,7 @@ export type Change = {
 };
 
 export type QueueState = {
+  place: Place;
   items: readonly Approval[];
   view: View;
   /** Where Maya was in each view. */
@@ -76,6 +86,7 @@ export type QueueState = {
 type Undoable = Pick<QueueState, "items" | "outcomes" | "skippedFields" | "edits">;
 
 export type QueueAction =
+  | { type: "go"; place: Place }
   | { type: "view"; view: View }
   | { type: "select"; id: string }
   | { type: "move"; by: 1 | -1 }
@@ -93,6 +104,7 @@ export type QueueAction =
   | { type: "removeRule"; text: string };
 
 export const initialQueue: QueueState = {
+  place: "welcome",
   items: APPROVALS,
   view: "review",
   selectedIds: {},
@@ -182,6 +194,8 @@ const select = (state: QueueState, id: string): QueueState => {
 
 export function queueReducer(state: QueueState, action: QueueAction): QueueState {
   switch (action.type) {
+    case "go":
+      return { ...state, place: action.place };
     case "view":
       return { ...state, view: action.view, checked: [] };
     case "select":
